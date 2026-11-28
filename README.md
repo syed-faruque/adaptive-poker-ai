@@ -1,0 +1,63 @@
+# Adaptive Poker AI
+
+A heads-up Texas Hold’em game in Streamlit. Play against an opponent that scouts your betting, compares moves in expected chips, then learns when you are likely to fold. Each browser session has its own game and model.
+
+## Play
+
+On Windows, double-click **Play Poker.cmd**. It uses the project’s virtual environment and opens the game in your browser. On a fresh copy it creates that environment and installs the dependencies. Keep the launcher window open while playing. Close it or press Ctrl+C to stop the server.
+
+For manual setup, use Python 3.11 or newer with Streamlit and a compatible CPU PyTorch build. Run these commands from this folder on Windows.
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address=127.0.0.1
+```
+
+On macOS or Linux, create the environment with `python3 -m venv .venv` and use `.venv/bin/python` for the last two commands. Open the local URL printed by Streamlit. Refreshing the browser starts a fresh session.
+
+The buttons show exactly what you can do and the price of each move. **Raise to** shows your total wager on this street. The strategy panel shows the AI’s most recent decision and lets you inspect earlier decisions in the same hand. The hand history records blinds, moves, community cards, and the result.
+
+## Table rules
+
+- Each player buys in for 200 play chips. Blinds are 1 and 2. The dealer posts the small blind, acts first preflop, and acts last on subsequent streets. The button alternates.
+- There is one legal aggressive size per decision. A bet or raise increases the highest wager by 2 preflop and on the flop, or by 4 on the turn and river. The effective stack caps the wager. Heads-up raises can continue while both stacks support them.
+- Calling the small blind up to the big blind leaves the big blind an option to check or raise. A fold awards the pot immediately. Matched all-ins run out the board automatically. At showdown, the best five of seven cards win and identical ranks split the pot.
+- Stacks carry between hands. If a player goes broke, **Rebuy and deal next hand** starts both players at 200 again and retains the opponent model. The AI’s hole cards are revealed at showdown. Folded hands stay private.
+
+## AI modes
+
+| Mode | When it runs | How it chooses |
+| --- | --- | --- |
+| Probability | Hands 1–12 | Bet or raise at 65% showdown win probability. Otherwise check if possible, call at 40% or higher, and fold below 40% when facing a wager. |
+| Risk/reward | From hand 13, for at least one hand | Maximize expected net chips using frozen scouting fold estimates. Opening bets and raises have separate rates. With fewer than four scouting replies of that kind, the rate defaults to 35%. |
+| Adaptive | From the next hand after 16 responses to AI raises and at least one risk/reward hand | Use the same expectimax search with situation-specific fold probabilities from a PyTorch logistic model. |
+
+Only actual human replies train the model. Every voluntary AI bet or raise saves the public features available **before** the human acts. A fold is a positive label. A call or reraise is a negative label. Opening bets supply additional training examples. Only replies to true raises count toward the 16-response transition.
+
+The four features are the street, the amount the opponent must call relative to the current pot, the opponent’s prior fold rate against that type of wager, and whether the wager is a raise. Empirical rates use a four-observation prior with a 35% fold mean. The regularized logistic model refits on the most recent 256 labeled wagers when a new observation is available for an adaptive decision.
+
+## Search and hidden information
+
+The dealer owns the actual hands and shuffled deck. The solver receives an immutable view containing its own two cards, the board, positions, betting state, legal moves, and public history. It uses a separate random generator. Each trial draws an opponent hand and missing community cards together, without replacement, from the unseen cards. The default budget is 1,000 deals. On the river that budget covers all 990 possible opponent hands, so the solver evaluates each exactly once.
+
+The depth-limited expectimax tree has a maximizing AI root, a fold/call opponent chance node after a bet or raise, and a card-outcome chance node at showdown. A check, call, or called wager reaches the showdown evaluation with subsequent streets checked down. Actual play offers all legal responses, including reraises. Each action at a decision uses the same sampled outcomes.
+
+Values measure expected stack change from the current decision. If the current pot is `P`, the AI’s additional payment is `C`, an opponent call would add `O`, the fold probability is `f`, and showdown equity is `e = Pr(win) + 0.5 × Pr(tie)`, the values are
+
+| Action | Expected net chips |
+| --- | --- |
+| Fold | `0` |
+| Check | `e × P` |
+| Call | `e × (P + C) − C` |
+| Bet or raise | `f × P + (1 − f) × [e × (P + C + O) − C]` |
+
+## Verification
+
+From this folder on Windows, run the regression suite with the same environment used to play.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+Tests exercise betting order, short stacks, kickers and split pots, hidden information, joint sampling, expected chip values, mode transitions, PyTorch learning, and Streamlit controls.

@@ -25,11 +25,21 @@ render_table = st.components.v2.component(
 )
 
 if "table" not in st.session_state:
-    st.session_state.table = TableSession()
+    table = TableSession()
+    demo_key = st.query_params.get("demo")
+    if demo_key:
+        table.dispatch({"op": "load_demo", "key": demo_key, "revision": table.revision})
+    st.session_state.table = table
 
 
 def on_command() -> None:
-    st.session_state.table.dispatch(st.session_state.poker_table.command)
+    table = st.session_state.table
+    command = st.session_state.poker_table.command
+    if table.dispatch(command):
+        if command["op"] == "load_demo":
+            st.query_params["demo"] = table.demo_key
+        elif command["op"] == "return_game" and "demo" in st.query_params:
+            del st.query_params["demo"]
 
 
 render_table(data=st.session_state.table.view(), key="poker_table", on_command_change=on_command)

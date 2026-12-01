@@ -8,37 +8,41 @@ from .ranges import completed_turns
 from .strategy import DEFAULT_BUDGET, Decision, decide
 
 
+def finish_hand(hand: Hand, opponent: Opponent) -> tuple[int, int]:
+    """Record the public evidence from a completed hand and carry the stacks forward."""
+    if hand.result is None:
+        raise ValueError("Finish the current hand before dealing another.")
+    shown = tuple(hand.holes[HUMAN]) if hand.result.ranks is not None else None
+    opponent.betting_turns.extend(completed_turns(hand.history, HUMAN, shown))
+    if min(hand.stacks) == 0:
+        return (BUY_IN, BUY_IN)
+    return hand.stacks[HUMAN], hand.stacks[AI]
+
+
 class Match:
     def __init__(self, *, deal_seed: int | None = None, simulation_seed: int | None = None,
-                 budget: int = DEFAULT_BUDGET):
+                 budget: int = DEFAULT_BUDGET, opening_hand: Hand | None = None,
+                 opponent: Opponent | None = None, completed_hands: int = 0):
         self._deal_rng = SystemRandom() if deal_seed is None else Random(deal_seed)
         self._simulation_rng = Random(simulation_seed)
         self.budget = budget
-        self.opponent = Opponent()
-        self.number = 0
-        self.hand: Hand
-        self.decisions: list[Decision] = []
-        self._awaiting_reply: Wager | None = None
-        self._deal((BUY_IN, BUY_IN), HUMAN)
+        self.opponent = Opponent() if opponent is None else opponent
+        self.number = completed_hands
+        hand = opening_hand if opening_hand is not None else Hand((BUY_IN, BUY_IN), HUMAN, self._deal_rng)
+        self._start_hand(hand)
 
-    def _deal(self, stacks: tuple[int, int], button: int) -> None:
+    def _start_hand(self, hand: Hand) -> None:
         self.number += 1
         self.opponent.begin_hand(self.number)
-        self.hand = Hand(stacks, button, self._deal_rng)
-        self.decisions = []
+        self.hand = hand
+        self.decisions: list[Decision] = []
         self.decision_replies: dict[int, Action] = {}
-        self._awaiting_reply = None
+        self._awaiting_reply: Wager | None = None
         self._play_ai()
 
     def next_hand(self) -> None:
-        if self.hand.result is None:
-            raise ValueError("Finish the current hand before dealing another.")
-        shown = tuple(self.hand.holes[HUMAN]) if self.hand.result.ranks is not None else None
-        self.opponent.betting_turns.extend(completed_turns(self.hand.history, HUMAN, shown))
-        stacks = (self.hand.stacks[HUMAN], self.hand.stacks[AI])
-        if min(stacks) == 0:
-            stacks = (BUY_IN, BUY_IN)
-        self._deal(stacks, 1 - self.hand.button)
+        stacks = finish_hand(self.hand, self.opponent)
+        self._start_hand(Hand(stacks, 1 - self.hand.button, self._deal_rng))
 
     def play(self, kind: Action, total: int | None = None, *, record_reply: bool = True) -> None:
         if self.hand.turn != HUMAN:

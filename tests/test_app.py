@@ -82,6 +82,24 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(data["revision"], 1)
         self.assertIn("You · Raise to 17", [e["text"] for e in data["history"]])
 
+    def test_demo_bookmark_and_switch_through_component(self):
+        app = AppTest.from_file(APP, default_timeout=25)
+        app.query_params["demo"] = "frequent-bluffer"
+        app.run()
+        self.assertFalse(app.exception)
+        loaded = view(app)
+        self.assertEqual(loaded["demo"]["key"], "frequent-bluffer")
+        called = self.click(app, "act", kind="bet", total=loaded["demo"]["bluff"])
+        self.assertEqual(called["decisions"][-1]["choice"], "Call 20")
+        self.assertEqual(called["decisions"][-1]["analysis"]["similar_showdowns"], {"weak": 5, "total": 6})
+        early = self.click(app, "load_demo", key="before-bluffs")
+        self.assertEqual(early["board"], loaded["board"])
+        folded = self.click(app, "act", kind="bet", total=20)
+        self.assertEqual(folded["decisions"][-1]["choice"], "Fold")
+        self.assertEqual(folded["decisions"][-1]["analysis"]["similar_showdowns"], {"weak": 0, "total": 1})
+        restored = self.click(app, "return_game")
+        self.assertEqual((restored["demo"], restored["number"]), (None, 1))
+
     def test_risk_and_adaptive_display_every_legal_value_and_choice(self):
         for adaptive in (False, True):
             with self.subTest(adaptive=adaptive):

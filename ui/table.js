@@ -30,9 +30,11 @@ function decisionDetails(d) {
     ${d.fold == null ? "" : `<p>Estimated fold chance facing the AI’s wager · ${percent(d.fold)}</p>`}</article>`;
 }
 function chipCount(n) { return `${n} ${n === 1 ? "chip" : "chips"}`; }
-function decisionReview(d) {
+function decisionReview(d, showEvidence) {
   const a = d.analysis;
   const notes = a.range_notes || [];
+  const shown = showEvidence && a.similar_showdowns;
+  const history = shown ? `<p class="demo-evidence">The simulated player showed a hand in the weaker half on <strong>${shown.weak} of ${shown.total}</strong> recent, comparable ${esc(d.street.toLowerCase())} wagers that reached showdown.</p>` : "";
   const stats = [["Win", d.win], ["Tie", d.tie], ["Loss", d.loss ?? a.losses / d.trials]];
   const deals = d.exact ? `All ${d.trials.toLocaleString()} possible opposing hands` :
     `${d.trials.toLocaleString()} simulated deals from the unseen cards`;
@@ -45,7 +47,7 @@ function decisionReview(d) {
   const price = a.break_even == null ? "" : ` Calling ${chipCount(a.to_call)} needed <strong>${percent(a.break_even)} equity</strong> to break even.`;
   const read = a.opponent;
   return `<article class="review-step">
-    <h3>Why this move?</h3><p class="reason">${esc(a.reason)}</p>
+    <h3>Why this move?</h3><p class="reason">${esc(a.reason)}</p>${history}
     <dl class="situation"><div><dt>Board before the move</dt><dd>${a.board.length ? esc(a.board.join("  ")) : "No community cards"}</dd></div>
       <div><dt>Pot before move</dt><dd>${chipCount(a.pot)}</dd></div><div><dt>Price to call</dt><dd>${chipCount(a.to_call)}</dd></div></dl>
     ${d.values.length ? `<h4>Expected net chips</h4><div class="review-values">${valueRows(d)}</div>
@@ -58,20 +60,20 @@ function decisionReview(d) {
       `<h4>Showdown estimate</h4>${odds}<p class="legal-options">Moves considered · ${a.legal.map(esc).join(" / ")}</p>`}
   </article>`;
 }
-function reviewBody(hand, stepIndex) {
+function reviewBody(hand, stepIndex, checkpoint) {
   const {review, decisions} = hand;
   const summary = `<section class="review-outcome"><div class="review-cards" role="group" aria-label="Revealed AI hole cards">
     ${review.cards.map(card).join("")}</div><div><p class="review-label">AI hole cards</p><h3>${esc(hand.summary)}</h3>
-    <p>${esc(review.ending)} · ${esc(review.mode)} mode</p>
+    <p>${esc(review.ending)} · ${esc(review.mode)} mode${checkpoint ? ` · ${esc(checkpoint.name)}` : ""}</p>
     ${review.replies ? `<p>${review.replies} ${review.replies === 1 ? "reply" : "replies"} recorded for learning</p>` : ""}</div></section>`;
-  if (!decisions.length) return summary + `<p class="no-decision">The hand ended before the AI had a betting decision. Posting a blind is automatic.</p>`;
+  if (!decisions.length) return summary + `<p class="no-decision">${checkpoint ? "The hand ended before the AI faced another decision in this saved position." : "The hand ended before the AI had a betting decision. Posting a blind is automatic."}</p>`;
   const d = decisions[stepIndex];
   const picker = `<div class="review-picker"><label for="review-decision">Decision ${stepIndex + 1} of ${decisions.length}</label>
     <div><button type="button" data-do="prev-step" aria-label="Previous AI decision" ${stepIndex === 0 ? "disabled" : ""}>Previous</button>
     <select id="review-decision" aria-label="Choose an AI decision">${decisions.map((item,i) =>
       `<option value="${i}" ${i === stepIndex ? "selected" : ""}>${i + 1}. ${esc(item.street)} · ${esc(item.choice)}</option>`).join("")}</select>
     <button type="button" data-do="next-step" aria-label="Next AI decision" ${stepIndex === decisions.length - 1 ? "disabled" : ""}>Next</button></div></div>`;
-  return summary + picker + decisionReview(d);
+  return summary + (checkpoint && decisions.length === 1 ? "" : picker) + decisionReview(d, checkpoint);
 }
 
 export default function render({parentElement, data: game, setTriggerValue}) {
@@ -87,6 +89,8 @@ export default function render({parentElement, data: game, setTriggerValue}) {
   const panel = q("#panel");
   const running = game.status === "playing";
   const turn = running && !game.finished;
+  const timed = game.clock.enabled !== false;
+  const switched = ["load_demo", "return_game"].includes(ui.pending);
   const aggression = "raise" in game.actions ? "raise" : "bet";
   const limits = game.sizing;
   const bb = game.blinds[1];
@@ -94,7 +98,8 @@ export default function render({parentElement, data: game, setTriggerValue}) {
 
   if (ui.revision !== game.revision) {
     if (ui.pending !== "extra") ui.editor = false;
-    if (["stop", "new", "next"].includes(ui.pending)) ui.panel = "";
+    if (switched || ["stop", "new", "next"].includes(ui.pending)) ui.panel = "";
+    if (switched) ui.completedHand = null;
     ui.revision = game.revision;
   }
   if (game.review && ui.completedHand !== game.number) {
@@ -136,7 +141,13 @@ export default function render({parentElement, data: game, setTriggerValue}) {
     root.setAttribute("aria-busy", "false");
     q("#hand-meta").textContent = `Hand ${game.number} · ${game.showdown ? "Showdown" : game.phase}`;
     q("#blinds").textContent = `NLH ~ ${game.blinds.join(" / ")}`;
-    q(".stop-game").disabled = !running;
+    const demos = q(".demo-launch");
+    if (demos) demos.hidden = !game.demo_options;
+    const sessionButton = q(".stop-game");
+    sessionButton.disabled = !running && !game.demo;
+    sessionButton.dataset.do = game.demo ? "return-game" : "stop";
+    sessionButton.setAttribute("aria-label", game.demo ? "Return to my game" : "Stop game");
+    sessionButton.innerHTML = game.demo ? '<span aria-hidden="true">←</span> Return to my game' : `${icon("stop-fill")} Stop game`;
     q("#pot").innerHTML = `<span class="pot-caption">${game.finished ? "Awarded pot" : "Pot"}</span><b>${game.collected}</b>
       ${game.pot !== game.collected ? `<span class="pot-total">total <strong>${game.pot}</strong></span>` : ""}`;
     q("#pot").setAttribute("aria-label", `Pot ${game.collected}, total ${game.pot} chips`);
@@ -160,8 +171,11 @@ export default function render({parentElement, data: game, setTriggerValue}) {
       }
     }
     const last = game.decisions.at(-1);
-    q("#strategy").innerHTML = `<div class="read-mode"><strong>${esc(game.mode)}</strong><span>${esc(game.progress)}</span></div>` +
-      (!last ? `<p class="read-idle">${game.finished ? "The hand ended before the AI acted." : "Waiting for the AI’s first decision."}</p>` :
+    const progress = game.demo ? `${game.demo.name} · ${game.demo.prior_hands} prior hands` : game.progress;
+    const prompt = game.demo?.bluff ? `Your straight draw missed. Try betting ${game.demo.bluff} chips into the ${game.pot}-chip pot.` :
+      game.finished ? "The hand ended before the AI acted from this position." : "Waiting for the AI’s first decision.";
+    q("#strategy").innerHTML = `<div class="read-mode"><strong>${esc(game.mode)}</strong><span>${esc(progress)}</span></div>` +
+      (!last ? `<p class="read-idle">${esc(prompt)}</p>` :
         `<div class="read-line"><span>Last move <b>${esc(last.choice)}</b></span><span>${last.values.length ? "Expected net chips" : `Win <b>${percent(last.win)}</b> · Tie ${percent(last.tie)}`}</span></div>
         ${last.values.length ? valueRows(last) : ""}`);
   }
@@ -223,10 +237,12 @@ export default function render({parentElement, data: game, setTriggerValue}) {
       return;
     }
     const a = game.actions;
-    controls.innerHTML = `<div class="turn-row">${game.notice ? `<span class="notice">${esc(game.notice)}</span>` : ""}
-      <strong class="turn">Your turn</strong><span class="time"><span id="clock"></span>
+    const turnTools = timed ? `<span class="time"><span id="clock"></span>
       <button class="extra" data-do="extra" ${game.clock.extended ? "disabled" : ""}>
-        ${icon("clock-history")} ${game.clock.extended ? "Extra time added" : "Extra time"} ${hint("T")}</button></span></div>
+        ${icon("clock-history")} ${game.clock.extended ? "Extra time added" : "Extra time"} ${hint("T")}</button></span>` :
+      `<span class="time">Untimed demo ${game.demo.bluff ? `<button class="extra" data-do="bluff">Bet ${game.demo.bluff} chips</button>` : ""}</span>`;
+    controls.innerHTML = `<div class="turn-row">${game.notice ? `<span class="notice">${esc(game.notice)}</span>` : ""}
+      <strong class="turn">Your turn</strong>${turnTools}</div>
       <div class="action-row">${actionButton("call", a.call == null ? "Call" : `Call ${a.call}`, "C", "call" in a)}
         ${actionButton("size", aggression === "raise" || !limits && "call" in a ? "Raise" : "Bet", "R", !!limits)}
         ${actionButton("check", "Check", "K", "check" in a)}${actionButton("fold", "Fold", "F", "fold" in a)}</div>`;
@@ -234,7 +250,7 @@ export default function render({parentElement, data: game, setTriggerValue}) {
   }
 
   function tick() {
-    if (!turn) return;
+    if (!turn || !timed) return;
     const remaining = Math.max(0, Math.ceil((ui.expiresAt - performance.now()) / 1000));
     const clock = q("#clock");
     if (clock) {
@@ -273,14 +289,28 @@ export default function render({parentElement, data: game, setTriggerValue}) {
     footer.innerHTML = "";
     if (reviewing) {
       const hand = reviewedHand();
+      const checkpoint = game.demo && hand.number === game.demo.prior_hands + 1 ? game.demo : null;
       q("#panel-title").textContent = `AI hand review · Hand ${hand.number}`;
-      q("#panel-body").innerHTML = reviewBody(hand, ui.step);
+      q("#panel-body").innerHTML = reviewBody(hand, ui.step, checkpoint);
       footer.innerHTML = ui.opener === "past-review" ? '<button data-do="ledger">Back to ledger</button>' :
         `<button data-do="close">Back to table</button><button class="primary" data-do="${running ? "next" : "new"}">${running ? nextDeal : "Start new game"}</button>`;
+      if (checkpoint && ui.opener !== "past-review") {
+        const other = game.demo_options.find(option => option.key !== game.demo.key);
+        footer.innerHTML = `<button data-do="close">Back to table</button>
+          <button data-do="load-demo" data-key="${esc(game.demo.key)}">Replay hand</button>
+          <button class="primary" data-do="load-demo" data-key="${esc(other.key)}">Try ${esc(other.name.toLowerCase())}</button>`;
+      }
       if (!panel.open) panel.showModal();
       return;
     }
 
+    if (kind === "demos") {
+      q("#panel-title").textContent = "Demo hands";
+      q("#panel-body").innerHTML = `<p>Try the same 20-chip river bluff at two points in a simulated player’s history. Both positions are untimed.</p>
+        <div class="demo-choices">${game.demo_options.map(item => `<button data-do="load-demo" data-key="${esc(item.key)}"><strong>${esc(item.name)}</strong><span>${esc(item.description)}</span></button>`).join("")}</div>`;
+      if (!panel.open) panel.showModal();
+      return;
+    }
     q("#panel-title").textContent = kind === "log" ? "Log / Ledger" : "Stop this game?";
     const content = kind === "log" ? journal() :
       `<p>${game.finished ? "" : "You’ll forfeit this hand. "}Starting a new game resets both stacks, the ledger and the AI’s reads.</p>
@@ -308,7 +338,10 @@ export default function render({parentElement, data: game, setTriggerValue}) {
   }
   function act(op, button) {
     if (ui.pending || !op) return;
-    if (["log", "stop"].includes(op)) return openPanel(op);
+    if (["log", "stop", "demos"].includes(op)) return openPanel(op);
+    if (op === "load-demo") return send("load_demo", {key: button.dataset.key});
+    if (op === "return-game") return send("return_game");
+    if (op === "bluff" && turn && game.demo?.bluff) return send("act", {kind: "bet", total: game.demo.bluff});
     if (op === "close") return closePanel();
     if (op === "review" || op === "past-review") {
       ui.reviewNumber = op === "review" ? game.number : Number(button.dataset.hand);
@@ -396,13 +429,14 @@ export default function render({parentElement, data: game, setTriggerValue}) {
   renderTable();
   renderControls();
   renderPanel();
+  if (switched && !ui.panel) (q('[data-do="bluff"]') || q('[data-do="demos"]'))?.focus({preventScroll: true});
   root.addEventListener("click", onClick);
   root.addEventListener("input", onInput);
   root.addEventListener("change", onChange);
   root.addEventListener("submit", onSubmit);
   panel.addEventListener("cancel", onCancel);
   window.addEventListener("keydown", onKey);
-  const timer = window.setInterval(tick, 250);
+  const timer = turn && timed ? window.setInterval(tick, 250) : null;
   const cleanup = () => {
     window.clearInterval(timer);
     root.removeEventListener("click", onClick);

@@ -105,10 +105,15 @@ def explain(d: Decision, reply: Action | None) -> dict:
         label = "fold" if reply == Action.FOLD else "non-fold"
         reply_text = f"You {verb}. The AI recorded a {label} example for future decisions."
     price = max(view.bets) - view.bets[view.seat]
+    last_read = d.range_reads[-1] if d.range_reads else None
+    shown = None
+    if last_read is not None and last_read.turn.street == d.street and last_read.shown:
+        shown = {"weak": last_read.shown_weak, "total": last_read.shown}
     return {"reason": _probability_reason(d) if d.mode == Mode.PROBABILITY else _value_reason(d),
             "pot": view.pot, "to_call": price,
             "break_even": price / (view.pot + price) if price and d.values else None,
             "uniform_equity": chance.uniform_equity,
+            "similar_showdowns": shown,
             "range_notes": [_range_note(read) for read in d.range_reads],
             "board": [card_text(card) for card in view.board], "legal": [m.label for m in view.legal],
             "wins": chance.wins, "ties": chance.ties, "losses": chance.losses,

@@ -42,6 +42,11 @@
   border: 1px solid #565254; border-bottom-width: 2px; border-radius: .4em; padding: .45em .65em; background: #2a2829;
   font-size: .82em !important; color: #d5d2d3 !important; }
 .stop-game:disabled { opacity: .4; }
+.demo-launch { position: absolute; left: 0; top: .75em; z-index: 2; display: flex; align-items: center; gap: .4em;
+  padding: .45em .7em; border: 1px solid #678575; border-bottom-width: 2px; border-radius: .4em;
+  background: #29362f; color: #d5eddd !important; font-size: .82em !important; }
+.demo-launch:hover { background: #35493d; }
+.demo-launch[hidden] { display: none; }
 .stop-game:hover:enabled, .log-button:hover, .presets button:hover, .slider-row button:hover:enabled { background: #424043; }
 
 .ai-callout { position: absolute; top: 64%; left: 50%; transform: translateX(-50%); z-index: 1;
@@ -201,6 +206,11 @@
 .past-decision + .past-decision { border-top: 1px solid var(--line); margin-top: .7em; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .6em; margin-top: 1em; }
 .dialog-actions .danger { color: #ffb7a3; border-color: #bf775f; }
+.demo-choices { display: grid; gap: .6em; margin-top: 1em; }
+.demo-choices button { display: grid; gap: .25em; padding: .7em .85em; text-align: left; }
+.demo-choices strong { font-size: 1.05em; color: #c5edcf; }
+.demo-choices span { color: #d6d2d4; }
+.review-footer { flex-wrap: wrap; }
 
 .review-button { background: #303b33; color: #c4f1ce !important; border: 1px solid #79a184;
   border-radius: .4em; padding: .75em 1em; font-weight: 650 !important; }
@@ -224,6 +234,8 @@
 .review-picker button:disabled { opacity: .42; }
 .review-step h3 { color: #b0dfba; font-size: .95em; margin: .9em 0 .25em; }
 .review-step .reason { color: #fff; font-size: 1.13em; font-weight: 600; line-height: 1.4; margin: 0 0 .85em; }
+.review-step .demo-evidence { margin: -.15em 0 .85em; padding-left: .7em; border-left: 2px solid var(--green); }
+.demo-evidence strong { color: #bce9c7; }
 .situation { display: grid; grid-template-columns: minmax(0,1.5fr) repeat(2,minmax(0,1fr)); gap: .45em;
   padding: .65em .75em; background: #242425; border-radius: .35em; }
 .situation dd { margin-top: .14em; font-weight: 600; }
@@ -270,7 +282,7 @@
   .mast h1 { margin-left: -12px; }
   .game-meta { padding-top: .5em; }
   .stage { min-height: 335px; }
-  .stop-game { top: .5em; }
+  .stop-game, .demo-launch { top: .5em; }
   .ai-callout { top: 66%; font-size: clamp(11px,3.2cqw,17px); min-width: 34%; padding: .25em .65em; }
   .table-oval { width: min(101cqw,120cqh); aspect-ratio: 1.38; top: 55%; }
   .felt { object-fit: fill; }

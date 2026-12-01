@@ -16,6 +16,8 @@ py -3 -m venv .venv
 
 On macOS or Linux, create the environment with `python3 -m venv .venv` and use `.venv/bin/python` for the last two commands. Open the local URL printed by Streamlit. Refreshing the browser starts a fresh session.
 
+**Demo hands** opens two untimed checkpoints on the same river. **Frequent bluffer** loads the AI’s observations after 64 simulated hands. **Before the bluffs** loads the first 12 hands from that session. Choose **Bet 20 chips** to make a pot-sized bluff, or use the regular controls. The hand review lets you replay the position or try the other checkpoint. **Return to my game** brings back your original table and turn clock in the same browser session. Bookmark the demo URL to reopen the starting position.
+
 Use **Call**, **Raise** or **Bet**, **Check**, and **Fold** when they light up. Open **Bet** or **Raise** to type a whole-chip amount, use the slider or +/− controls, or pick **Min**, **1/2 pot**, **3/4 pot**, **Pot**, or **All in**. The amount is your total wager on this street, with its big-blind equivalent alongside it. Confirm to play the wager or choose **Back** to return to the hand.
 
 The banner on the felt shows the AI’s actual move, amount, and street. When it calls before the flop and acts again on the flop, the banner shows both moves. **Log / Ledger** lets you review the current hand, earlier AI decisions, and your net chip gain or loss across completed hands.
@@ -39,7 +41,7 @@ The keyboard shortcuts are **C** for call, **R** to size a bet or raise, **K** f
 | Risk/reward | From hand 13, for at least one hand | Maximize expected net chips using your current betting line and tendencies frozen after scouting. Opening bets and raises have separate human fold rates. With fewer than four scouting replies of that kind, the fold rate defaults to 35%. |
 | Adaptive | From the next hand after 16 responses to AI raises and at least one risk/reward hand | Update the estimate of your possible cards from recent betting and showdowns. Use the same chip calculation with situation-specific fold probabilities from a PyTorch logistic model. |
 
-Only actual human replies train the model. Every voluntary AI bet or raise saves the public features available **before** the human acts. A fold is a positive label. A call or reraise is a negative label. Opening bets supply additional training examples. Only replies to true raises count toward the 16-response transition.
+In ordinary play, your voluntary replies train the fold model. Every voluntary AI bet or raise saves the public features available **before** the human acts. A fold is a positive label. A call or reraise is a negative label. Opening bets supply additional training examples. Only replies to true raises count toward the 16-response transition.
 
 The four features are the street, the amount the opponent must call relative to the current pot, the opponent’s prior fold rate against that type of wager, and whether the wager is a raise. Empirical rates use a four-observation prior with a 35% fold mean. The regularized logistic model refits on the most recent 256 labeled wagers when a new observation is available for an adaptive decision.
 

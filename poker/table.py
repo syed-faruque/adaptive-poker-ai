@@ -1,9 +1,11 @@
 """The public table view and the session controls used by the Streamlit frontend."""
 
+from dataclasses import dataclass
 from math import ceil
 from time import monotonic
 
 from .cards import RANK_NAMES, RANKS, SUIT_NAMES, card_text, describe_rank, hand_rank
+from .demo import DEMOS, load_demo
 from .engine import AI, BIG_BLIND, HUMAN, SMALL_BLIND, Action, Event
 from .match import Match
 from .opponent import ADAPTIVE_RAISES, SCOUT_HANDS, Mode
@@ -86,6 +88,16 @@ def _record(match: Match) -> dict:
             "review": review, "decisions": decisions}
 
 
+@dataclass
+class SavedGame:
+    match: Match
+    archive: list[dict]
+    status: str
+    notice: str
+    extended: bool
+    remaining: float
+
+
 class TableSession:
     def __init__(self, match: Match | None = None, *, clock=monotonic):
         self.match = match if match is not None else Match()
@@ -94,6 +106,9 @@ class TableSession:
         self.status = "playing"
         self.archive: list[dict] = []
         self.notice = ""
+        self.demo_key: str | None = None
+        self._demo_hand = 0
+        self._saved_game: SavedGame | None = None
         self._new_turn()
 
     def _new_turn(self) -> None:
@@ -109,6 +124,27 @@ class TableSession:
         self.archive.append(record)
         self._new_turn()
 
+    def _load_demo(self, key: str) -> None:
+        demo_match = load_demo(key)
+        if self._saved_game is None:
+            self._saved_game = SavedGame(self.match, self.archive, self.status, self.notice,
+                                         self.extended, max(0.0, self.deadline - self.clock()))
+        self.match = demo_match
+        self.demo_key = key
+        self._demo_hand = demo_match.number
+        self.archive = []
+        self.status = "playing"
+        self.notice = ""
+        self._new_turn()
+
+    def _return_to_game(self, saved: SavedGame) -> None:
+        self.match, self.archive = saved.match, saved.archive
+        self.status, self.notice = saved.status, saved.notice
+        self.extended, self.deadline = saved.extended, self.clock() + saved.remaining
+        self.demo_key = None
+        self._demo_hand = 0
+        self._saved_game = None
+
     def dispatch(self, command: dict) -> bool:
         """Apply an event once. Stale clicks cannot act on the next turn."""
         if not isinstance(command, dict) or command.get("revision") != self.revision:
@@ -117,7 +153,14 @@ class TableSession:
         hand = self.match.hand
         running = self.status == "playing"
         in_turn = running and hand.turn == HUMAN
-        if in_turn and self.seconds_left() == 0:
+        if op == "load_demo":
+            key = command.get("key")
+            if not isinstance(key, str) or key not in DEMOS:
+                return False
+            self._load_demo(key)
+        elif op == "return_game" and self._saved_game is not None:
+            self._return_to_game(self._saved_game)
+        elif in_turn and self.demo_key is None and self.seconds_left() == 0:
             free = any(m.kind == Action.CHECK for m in hand.legal_moves())
             kind = Action.CHECK if free else Action.FOLD
             self.match.play(kind, record_reply=False)
@@ -134,7 +177,7 @@ class TableSession:
         elif op == "next" and running and hand.result is not None:
             self.notice = ""
             self._next()
-        elif op == "stop" and running:
+        elif op == "stop" and running and self.demo_key is None:
             self.match.leave_hand()
             self.status = "stopped"
             self.notice = ""
@@ -144,7 +187,7 @@ class TableSession:
             self.status = "playing"
             self.notice = ""
             self._new_turn()
-        elif op == "extra" and in_turn and not self.extended:
+        elif op == "extra" and in_turn and self.demo_key is None and not self.extended:
             self.deadline += EXTRA_SECONDS
             self.extended = True
         else:
@@ -189,7 +232,15 @@ class TableSession:
                 detail = describe_rank(result.ranks[result.winners[0]]) + " wins at showdown."
             else:
                 detail = "Poker AI folded." if result.winners[0] == HUMAN else "You folded."
+        demo = None
+        if self.demo_key is not None:
+            at_checkpoint = match.number == self._demo_hand
+            bluff = sizing["pot"] if at_checkpoint and sizing and not match.decisions else None
+            demo = {"key": self.demo_key, "name": DEMOS[self.demo_key][0], "checkpoint": at_checkpoint,
+                    "prior_hands": self._demo_hand - 1, "bluff": bluff}
         return {"revision": self.revision, "number": match.number, "phase": hand.street.label,
+                "demo": demo, "demo_options": [{"key": key, "name": name, "description": description}
+                                               for key, (name, description) in DEMOS.items()],
                 "status": self.status, "notice": self.notice, "seats": seats, "board": [_card(c) for c in hand.board],
                 "pot": current["pot"], "collected": current["pot"] - sum(hand.bets),
                 "finished": result is not None, "showdown": showdown, "summary": current["summary"], "outcome_detail": detail,
@@ -198,4 +249,5 @@ class TableSession:
                 "history": current["events"], "ledger": self.archive, "ai_moves": _recent_ai_moves(hand.history),
                 "net": current["net"], "sizing": sizing,
                 "actions": {m.kind.value: m.cost for m in hand.legal_moves()} if hand.turn == HUMAN else {},
-                "clock": {"seconds": self.seconds_left(), "extended": self.extended, "extra": EXTRA_SECONDS}}
+                "clock": {"enabled": demo is None, "seconds": self.seconds_left() if demo is None else None,
+                          "extended": self.extended, "extra": EXTRA_SECONDS}}

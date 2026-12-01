@@ -1,63 +1,83 @@
+import json
 import random
 import unittest
 from pathlib import Path
 
+from streamlit.components.v2.bidi_component.main import _make_trigger_id
+from streamlit.proto.WidgetStates_pb2 import WidgetStates
 from streamlit.testing.v1 import AppTest
 
 from poker.engine import AI, HUMAN, Action, Hand
 from poker.match import Match
 from poker.opponent import ADAPTIVE_RAISES, SCOUT_HANDS, Mode, Wager
+from poker.table import TableSession
 from tests.test_engine import DealInOrder, check_down
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
 
 
-def markup(at, prefix):
-    return next(e.proto.body for e in at.get("html") if e.proto.body.startswith(prefix))
+def view(app):
+    return json.loads(app.get("bidi_component")[0].proto.json)
 
 
 class InterfaceTests(unittest.TestCase):
     def app(self, match=None):
         app = AppTest.from_file(APP, default_timeout=25)
         if match is not None:
-            app.session_state["match"] = match
+            app.session_state["table"] = TableSession(match)
         app.run()
         self.assertFalse(app.exception)
         return app
 
-    def test_folding_and_dealing_again_via_buttons(self):
-        at = self.app()
-        self.assertEqual([b.label for b in at.button], ["Fold", "Call 1", "Raise to 4"])
-        self.assertIn("Scouting hand 1 of 12", markup(at, '<section class="panel strategy"'))
-        self.assertEqual(markup(at, '<section class="felt"').count("Hidden opponent card"), 2)
-        at.button[0].click().run()
-        self.assertFalse(at.exception)
-        self.assertEqual(at.button[0].label, "Deal next hand")
-        self.assertIn("Poker AI wins 3 chips", markup(at, '<div class="action-heading"'))
-        self.assertEqual(markup(at, '<section class="felt"').count("Hidden opponent card"), 2)
-        at.button[0].click().run()
-        self.assertFalse(at.exception)
-        self.assertEqual(at.session_state.match.number, 2)
-        self.assertEqual(at.session_state.match.hand.button, AI)
+    def click(self, app, op, **kwargs):
+        # Streamlit's AppTest currently exposes v2 components as raw widgets.
+        proto = app.get("bidi_component")[0].proto
+        command = {"op": op, "revision": view(app)["revision"], **kwargs}
+        state = WidgetStates()
+        state.widgets.add(id=_make_trigger_id(proto.id, "events"),
+                          json_trigger_value=json.dumps([{"event": "command", "value": command}]))
+        app._run(state)
+        self.assertFalse(app.exception)
+        return view(app)
 
-    def test_checking_and_calling_to_showdown_shows_cards_and_odds(self):
-        at = self.app(Match(deal_seed=3, simulation_seed=4, budget=32))
-        at.button[1].click().run()
-        self.assertIn("Showdown win chance", markup(at, '<section class="panel strategy"'))
+    def test_folding_and_dealing_again_via_component(self):
+        app = self.app()
+        first = view(app)
+        self.assertEqual(first["actions"], {"fold": 0, "call": 1, "raise": 3})
+        self.assertEqual(first["sizing"], {"min": 4, "max": 200, "half": 4, "three_quarters": 5, "pot": 6})
+        self.assertEqual(first["progress"], "Scouting hand 1 of 12")
+        self.assertEqual(first["seats"][AI]["cards"], [])
+        folded = self.click(app, "act", kind="fold")
+        self.assertEqual(folded["summary"], "Poker AI wins 3 chips")
+        self.assertEqual(folded["seats"][AI]["cards"], [])
+        # Retransmission of the old click must not advance or settle twice.
+        self.assertEqual(self.click(app, "act", kind="fold", revision=0)["revision"], folded["revision"])
+        next_hand = self.click(app, "next")
+        self.assertEqual(next_hand["number"], 2)
+        self.assertTrue(next_hand["seats"][AI]["dealer"])
+        self.assertEqual(next_hand["ledger"][0]["net"], -1)
+
+    def test_check_call_to_showdown_shows_cards_and_odds(self):
+        app = self.app(Match(deal_seed=3, simulation_seed=4, budget=32))
+        data = self.click(app, "act", kind="call")
+        self.assertTrue(data["decisions"])
         for _ in range(12):
-            if at.session_state.match.hand.result is not None:
+            if data["finished"]:
                 break
-            button = next(b for b in at.button if b.label == "Check" or b.label.startswith("Call "))
-            button.click().run()
-            self.assertFalse(at.exception)
-        self.assertIsNotNone(at.session_state.match.hand.result.ranks)
-        felt = markup(at, '<section class="felt"')
-        self.assertNotIn("Hidden opponent card", felt)
-        self.assertEqual(felt.count('class="playing-card '), 9)
-        self.assertIn("Showdown", felt)
-        self.assertIn("Deal next hand", [b.label for b in at.button])
+            data = self.click(app, "act", kind="check" if "check" in data["actions"] else "call")
+        self.assertTrue(data["showdown"])
+        self.assertEqual(len(data["seats"][AI]["cards"]), 2)
+        self.assertEqual(len(data["board"]), 5)
+        self.assertEqual(data["actions"], {})
 
-    def test_risk_and_adaptive_display_every_legal_value_and_the_ai_choice(self):
+    def test_custom_raise_component_callback(self):
+        app = self.app(Match(deal_seed=9, simulation_seed=4, budget=32))
+        self.assertEqual(self.click(app, "act", kind="raise", total=2)["revision"], 0)
+        data = self.click(app, "act", kind="raise", total=17)
+        self.assertEqual(data["revision"], 1)
+        self.assertIn("You · Raise to 17", [e["text"] for e in data["history"]])
+
+    def test_risk_and_adaptive_display_every_legal_value_and_choice(self):
         for adaptive in (False, True):
             with self.subTest(adaptive=adaptive):
                 match = Match(deal_seed=9, simulation_seed=2, budget=48)
@@ -65,34 +85,25 @@ class InterfaceTests(unittest.TestCase):
                     wager = Wager(Action.RAISE, (0, 0.4, 0.35, 1))
                     for i in range(ADAPTIVE_RAISES):
                         match.opponent.observe(wager, Action.CALL if i % 2 else Action.FOLD)
-                # Advance via the same next-hand callback used by the interface.
                 match.number = SCOUT_HANDS + int(adaptive)
                 match.play(Action.FOLD)
-                at = self.app(match)
-                at.button[0].click().run()
-                self.assertFalse(at.exception)
-                d = at.session_state.match.decisions[-1]
-                self.assertEqual(d.mode, Mode.ADAPTIVE if adaptive else Mode.RISK)
-                panel = markup(at, '<section class="panel strategy"')
-                self.assertIn("Expected net chips", panel)
-                self.assertIn(d.mode.value, panel)
-                self.assertIn('aria-label="AI choice"', panel)
-                for move, value in d.values:
-                    self.assertIn(move.label, panel)
-                    self.assertIn(f"{value:+.2f}", panel)
+                app = self.app(match)
+                data = self.click(app, "next")
+                decision = app.session_state.table.match.decisions[-1]
+                self.assertEqual(data["mode"], Mode.ADAPTIVE if adaptive else Mode.RISK)
+                expected = [{"label": m.label, "value": v, "chosen": m == decision.choice} for m, v in decision.values]
+                self.assertEqual(data["decisions"][-1]["values"], expected)
 
     def test_split_pot_and_rebuy_controls(self):
         match = Match(deal_seed=3, simulation_seed=4, budget=16)
         match.hand = Hand((8, 8), HUMAN, DealInOrder("2d 3d 4d 5d 6h Ac Kc Qc 7h Jc 8h Tc"))
         check_down(match.hand)
-        at = self.app(match)
-        self.assertIn("Split pot", markup(at, '<div class="action-heading"'))
-        self.assertIn("Each player receives 2 chips", markup(at, '<div class="action-heading"'))
+        data = view(self.app(match))
+        self.assertIn("Split pot", data["summary"])
+        self.assertEqual(data["outcome_detail"], "Each player receives 2 chips.")
         match.hand = Hand((1, 1), AI, random.Random(25))
-        self.assertIn(0, match.hand.stacks)
-        at = self.app(match)
-        self.assertEqual(at.button[0].label, "Rebuy and deal next hand")
-        at.button[0].click().run()
-        self.assertFalse(at.exception)
-        self.assertEqual(at.session_state.match.number, 2)
-        self.assertEqual(sum(at.session_state.match.hand.stacks) + at.session_state.match.hand.pot, 400)
+        app = self.app(match)
+        self.assertTrue(view(app)["rebuy"])
+        second = self.click(app, "next")
+        self.assertEqual(second["number"], 2)
+        self.assertEqual(sum(s["stack"] for s in second["seats"]) + second["pot"], 400)

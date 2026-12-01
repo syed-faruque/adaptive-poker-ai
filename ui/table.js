@@ -1,0 +1,320 @@
+const suitIcon = {clubs: "club", diamonds: "diamond", hearts: "heart", spades: "spade"};
+const presets = [["min", "Min raise"], ["half", "1/2 pot"], ["three_quarters", "3/4 pot"], ["pot", "Pot"], ["max", "All in"]];
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+function icon(name) { return `<i class="bi bi-${name}" aria-hidden="true"></i>`; }
+function hint(key) { return `<kbd aria-hidden="true">${key}</kbd>`; }
+function signed(number, precision = 0) { return `${number > 0 ? "+" : ""}${number.toFixed(precision)}`; }
+function percent(number) { return `${(number * 100).toFixed(1)}%`; }
+function card(face) {
+  if (!face) return '<span class="card back" role="img" aria-label="Hidden opponent card"></span>';
+  const red = face.suit === "diamonds" || face.suit === "hearts";
+  return `<span class="card ${red ? "red" : ""}" role="img" aria-label="${esc(face.name)}">
+    <b>${esc(face.rank)}</b>${icon(`suit-${suitIcon[face.suit]}-fill`)}</span>`;
+}
+function eventList(events) {
+  return `<ol class="events">${events.map(e => `<li><small>${esc(e.street)}</small><span>${esc(e.text)}</span></li>`).join("")}</ol>`;
+}
+function valueRows(d) {
+  return `<dl class="ev">${d.values.map(v =>
+    `<div class="${v.chosen ? "chosen" : ""}"><dt>${esc(v.label)} ${v.chosen ? icon("check-lg") : ""}</dt><dd>${signed(v.value, 2)}</dd></div>`).join("")}</dl>`;
+}
+function decisionDetails(d) {
+  const deals = d.exact ? `${d.trials.toLocaleString()} opponent hands (exact)` : `${d.trials.toLocaleString()} sampled deals`;
+  return `<article class="past-decision"><h3>${esc(d.street)} · ${esc(d.choice)}</h3><p>${esc(d.mode)} · ${percent(d.win)} win · ${percent(d.tie)} tie · ${deals}</p>
+    ${d.values.length ? `<h4>Expected net chips</h4>${valueRows(d)}` : ""}
+    ${d.fold == null ? "" : `<p>Estimated fold chance facing the AI’s wager · ${percent(d.fold)}</p>`}</article>`;
+}
+export default function render({parentElement, data: game, setTriggerValue}) {
+  const root = parentElement.querySelector(".room");
+  if (!root || !game) return;
+  // Streamlit can render a new revision into the same mounted DOM.
+  parentElement.holdemCleanup?.();
+  const ui = parentElement.holdemTable ||= {
+    revision: null, pending: null, editor: false, amount: "",
+    panel: "", tab: "log", opener: null, preset: "", expiresAt: 0
+  };
+  const q = selector => root.querySelector(selector);
+  const panel = q("#panel");
+  const running = game.status === "playing";
+  const turn = running && !game.finished;
+  const aggression = "raise" in game.actions ? "raise" : "bet";
+  const limits = game.sizing;
+  const bb = game.blinds[1];
+
+  if (ui.revision !== game.revision) {
+    if (ui.pending !== "extra") ui.editor = false;
+    if (["stop", "new"].includes(ui.pending)) ui.panel = "";
+    ui.revision = game.revision;
+  }
+  ui.pending = null;
+  ui.expiresAt = performance.now() + game.clock.seconds * 1000;
+  if (!turn || !limits) ui.editor = false;
+
+  function send(op, fields = {}) {
+    if (ui.pending) return;
+    ui.pending = op;
+    root.setAttribute("aria-busy", "true");
+    setTriggerValue("command", {revision: game.revision, op, ...fields});
+  }
+
+  function seatMarkup(seat, human) {
+    const cards = seat.cards.length ? seat.cards.map(card).join("") : card(null) + card(null);
+    const showRank = seat.hand_name && (game.showdown || human);
+    return `<div class="seat-tokens">
+      ${seat.dealer ? '<span class="dealer" title="Dealer button" aria-label="Dealer button">D</span>' : ""}
+      ${seat.bet ? `<strong class="wager" title="Street contribution">${seat.bet}</strong>` : ""}</div>
+      <div class="seat-identity ${human && turn ? "active" : ""}">
+        <div class="hole" role="group" aria-label="${human ? "Your" : "AI"} hole cards">${cards}</div>
+        <div class="seat-label"><strong>${human ? "You" : "Poker AI"}</strong><b aria-label="${seat.stack} chips">${seat.stack}</b></div>
+        ${seat.winner ? '<span class="winner-tag">Winner</span>' : ""}
+        ${showRank ? `<span class="rank-tag">${esc(seat.hand_name)}</span>` : ""}
+      </div>`;
+  }
+
+  function renderTable() {
+    root.setAttribute("aria-busy", "false");
+    q("#hand-meta").textContent = `Hand ${game.number} · ${game.showdown ? "Showdown" : game.phase}`;
+    q("#blinds").textContent = `NLH ~ ${game.blinds.join(" / ")}`;
+    q(".stop-game").disabled = !running;
+    q("#pot").innerHTML = `<span class="pot-caption">${game.finished ? "Awarded pot" : "Pot"}</span><b>${game.collected}</b>
+      ${game.pot !== game.collected ? `<span class="pot-total">total <strong>${game.pot}</strong></span>` : ""}`;
+    q("#pot").setAttribute("aria-label", `Pot ${game.collected}, total ${game.pot} chips`);
+    q("#board").innerHTML = game.board.map(card).join("");
+    q("#ai-seat").innerHTML = seatMarkup(game.seats[1], false);
+    q("#human-seat").innerHTML = seatMarkup(game.seats[0], true);
+
+    const callout = q("#ai-callout");
+    const move = game.ai_moves.at(-1);
+    callout.hidden = !move;
+    if (move) {
+      const previous = game.ai_moves.at(-2);
+      callout.dataset.kind = move.kind;
+      const key = `${game.number}/${game.history.length}/${move.text}`;
+      if (callout.dataset.move !== key) {
+        callout.dataset.move = key;
+        callout.innerHTML = `<span class="move-by">Poker AI <span>· ${esc(move.street)}</span></span>
+          <strong>${esc(move.text)}</strong>${previous ? `<small>Earlier · ${esc(previous.street)} · ${esc(previous.text)}</small>` : ""}`;
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+          callout.animate([{opacity: .45, scale: .96}, {opacity: 1, scale: 1}], {duration: 240});
+      }
+    }
+    const last = game.decisions.at(-1);
+    q("#strategy").innerHTML = `<div class="read-mode"><strong>${esc(game.mode)}</strong><span>${esc(game.progress)}</span></div>` +
+      (!last ? `<p class="read-idle">${game.finished ? "The hand ended before the AI acted." : "Waiting for the AI’s first decision."}</p>` :
+        `<div class="read-line"><span>Last move <b>${esc(last.choice)}</b></span><span>${last.values.length ? "Expected net chips" : `Win <b>${percent(last.win)}</b> · Tie ${percent(last.tie)}`}</span></div>
+        ${last.values.length ? valueRows(last) : ""}`);
+  }
+
+  function editorMarkup() {
+    const label = aggression === "bet" ? "Your bet" : "Raise to";
+    return `<form class="sizer" novalidate>
+      <div class="amount-box"><label for="amount">${label}</label><div class="amount-field">
+        <input id="amount" type="number" inputmode="numeric" min="${limits.min}" max="${limits.max}" step="1" required value="${esc(ui.amount)}" aria-describedby="amount-error">
+        <small id="bb-amount"></small></div></div>
+      <div class="sizing-tools"><div class="presets">${presets.map(([key, text]) =>
+        `<button type="button" data-do="preset" data-preset="${key}">${key === "min" && aggression === "bet" ? "Min bet" : text}</button>`).join("")}</div>
+        <div class="slider-row"><button type="button" data-do="minus" aria-label="Decrease bet by one chip">${icon("dash-lg")}</button>
+        <input id="slider" aria-label="Bet size in chips" type="range" min="${limits.min}" max="${limits.max}" step="1">
+        <button type="button" data-do="plus" aria-label="Increase bet by one chip">${icon("plus-lg")}</button></div></div>
+      <button type="button" class="back" data-do="back">Back ${hint("Esc")}</button>
+      <button class="submit-wager" data-do="submit" type="submit">${aggression === "bet" ? "Bet" : "Raise"}</button>
+      <small id="amount-error" role="status"></small></form>`;
+  }
+
+  function refreshAmount() {
+    const input = q("#amount");
+    if (!input) return;
+    const value = input.valueAsNumber;
+    const valid = Number.isInteger(value) && value >= limits.min && value <= limits.max;
+    ui.amount = input.value;
+    const slider = q("#slider");
+    slider.value = Number.isFinite(value) ? Math.min(limits.max, Math.max(limits.min, value)) : limits.min;
+    q("#bb-amount").textContent = Number.isFinite(value) ? `${value / bb} BB` : "chips";
+    q("#amount-error").textContent = valid ? "" : `Enter a whole number from ${limits.min} to ${limits.max} chips.`;
+    input.setAttribute("aria-invalid", String(!valid));
+    q(".submit-wager").disabled = !valid;
+    q('[data-do="minus"]').disabled = valid && value === limits.min;
+    q('[data-do="plus"]').disabled = valid && value === limits.max;
+    slider.disabled = limits.min === limits.max;
+    for (const preset of root.querySelectorAll("[data-preset]")) {
+      preset.setAttribute("aria-pressed", String(preset.dataset.preset === ui.preset));
+    }
+  }
+
+  function actionButton(op, label, key, legal) {
+    return `<button class="play-action ${op}" data-do="${op}" ${legal ? "" : "disabled"}>${esc(label)} ${hint(key)}</button>`;
+  }
+  function renderControls() {
+    root.classList.toggle("sizing", ui.editor);
+    const controls = q("#controls");
+    if (ui.editor) {
+      controls.innerHTML = editorMarkup();
+      refreshAmount();
+      return;
+    }
+    if (!running || game.finished) {
+      const primary = !running ? ["new", "Start new game"] : ["next", game.rebuy ? "Rebuy and deal next hand" : "Deal next hand"];
+      const detail = game.notice || (game.finished && !running ? game.summary : game.outcome_detail);
+      controls.innerHTML = `<div class="resting"><div><h2>${esc(running ? game.summary : "Game stopped")}</h2>
+        ${detail ? `<p>${esc(detail)}</p>` : ""}${running && game.rebuy ? '<p>Both seats rebuy for 200 chips.</p>' : ""}</div>
+        <button class="primary" data-do="${primary[0]}">${esc(primary[1])}</button></div>`;
+      return;
+    }
+    const a = game.actions;
+    controls.innerHTML = `<div class="turn-row">${game.notice ? `<span class="notice">${esc(game.notice)}</span>` : ""}
+      <strong class="turn">Your turn</strong><span class="time"><span id="clock"></span>
+      <button class="extra" data-do="extra" ${game.clock.extended ? "disabled" : ""}>
+        ${icon("clock-history")} ${game.clock.extended ? "Extra time added" : "Extra time"} ${hint("T")}</button></span></div>
+      <div class="action-row">${actionButton("call", a.call == null ? "Call" : `Call ${a.call}`, "C", "call" in a)}
+        ${actionButton("size", aggression === "raise" || !limits && "call" in a ? "Raise" : "Bet", "R", !!limits)}
+        ${actionButton("check", "Check", "K", "check" in a)}${actionButton("fold", "Fold", "F", "fold" in a)}</div>`;
+    tick();
+  }
+
+  function tick() {
+    if (!turn) return;
+    const remaining = Math.max(0, Math.ceil((ui.expiresAt - performance.now()) / 1000));
+    const clock = q("#clock");
+    if (clock) {
+      clock.textContent = `${remaining}s`;
+      clock.classList.toggle("urgent", remaining <= 10);
+    }
+    if (!remaining) send("timeout");
+  }
+
+  function journal() {
+    const tabs = [["log", "Hand log"], ["ledger", "Ledger"], ["decisions", "AI decisions"]];
+    const nav = `<nav class="journal-tabs" aria-label="Log sections">${tabs.map(([id, label]) =>
+      `<button data-do="tab" data-tab="${id}" aria-pressed="${ui.tab === id}">${label}</button>`).join("")}</nav>`;
+    if (ui.tab === "log") return nav + `<h3>Hand ${game.number} · ${esc(game.finished ? game.summary : game.phase)}</h3>${eventList(game.history)}`;
+    if (ui.tab === "decisions") return nav + (game.decisions.length ? game.decisions.slice().reverse().map(decisionDetails).join("") : "<p>No AI decision yet this hand.</p>");
+    const completed = [...game.ledger];
+    if (game.finished) completed.push({number: game.number, summary: game.summary, net: game.net, events: game.history, decisions: game.decisions});
+    return nav + (completed.length ? `<p>Your net across ${completed.length} completed ${completed.length === 1 ? "hand" : "hands"} <strong>${signed(completed.reduce((sum, h) => sum + h.net, 0))} chips</strong></p>` +
+      completed.reverse().map(h => `<details><summary>Hand ${h.number} · ${esc(h.summary)} <b>${signed(h.net)}</b></summary>
+        ${eventList(h.events)}${h.decisions.map(decisionDetails).join("")}</details>`).join("") :
+      "<p>Completed hands and your chip gains or losses will appear here.</p>");
+  }
+
+  function renderPanel() {
+    if (!ui.panel) { if (panel.open) panel.close(); return; }
+    const kind = ui.panel;
+
+    q("#panel-title").textContent = kind === "log" ? "Log / Ledger" : "Stop this game?";
+    const content = kind === "log" ? journal() :
+      `<p>${game.finished ? "" : "You’ll forfeit this hand. "}Starting a new game resets both stacks, the ledger and the AI’s reads.</p>
+      <div class="dialog-actions"><button data-do="close">Cancel</button><button class="danger" data-do="confirm">Stop game</button></div>`;
+    q("#panel-body").innerHTML = content;
+    if (!panel.open) panel.showModal();
+  }
+
+  function closePanel() {
+    ui.panel = "";
+    if (panel.open) panel.close();
+    if (ui.opener) q(`[data-do="${ui.opener}"]`)?.focus();
+  }
+  function openPanel(name) {
+    ui.panel = name;
+    ui.opener = name;
+    if (name === "log") ui.tab = "log";
+    renderPanel();
+  }
+  function act(op, button) {
+    if (ui.pending || !op) return;
+    if (["log", "stop"].includes(op)) return openPanel(op);
+    if (op === "close") return closePanel();
+    if (op === "confirm") return send(ui.panel);
+    if (op === "tab") { ui.tab = button.dataset.tab; renderPanel(); q(`[data-tab="${ui.tab}"]`).focus(); return; }
+    if (op === "size" && limits && turn) {
+      ui.editor = true;
+      ui.amount = String(limits.min);
+      ui.preset = "min";
+      renderControls();
+      const input = q("#amount");
+      input.focus();
+      input.select();
+      return;
+    }
+    if (op === "back") {
+      ui.editor = false;
+      renderControls();
+      q('[data-do="size"]')?.focus();
+      return;
+    }
+    if (op === "preset" || op === "plus" || op === "minus") {
+      if (!ui.editor) return;
+      const input = q("#amount");
+      ui.preset = op === "preset" ? button.dataset.preset : "";
+      const previous = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : limits.min;
+      input.value = op === "preset" ? limits[ui.preset] :
+        Math.min(limits.max, Math.max(limits.min, Math.round(previous) + (op === "plus" ? 1 : -1)));
+      refreshAmount();
+      return;
+    }
+    if (op === "submit" && ui.editor) {
+      if (!q(".submit-wager").disabled) send("act", {kind: aggression, total: q("#amount").valueAsNumber});
+      return;
+    }
+    if (["fold", "call", "check"].includes(op)) {
+      if (turn && op in game.actions) send("act", {kind: op});
+      return;
+    }
+    if (["next", "new", "extra"].includes(op)) send(op);
+  }
+
+  const onClick = event => {
+    if (event.target === panel) {
+      const bounds = panel.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closePanel();
+      return;
+    }
+    const button = event.target.closest("button[data-do]");
+    if (button && !button.disabled && button.dataset.do !== "submit") act(button.dataset.do, button);
+  };
+  const onSubmit = event => { event.preventDefault(); act("submit"); };
+  const onInput = event => {
+    if (event.target.id === "slider" || event.target.id === "amount") {
+      if (event.target.id === "slider") q("#amount").value = event.target.value;
+      ui.preset = "";
+      refreshAmount();
+    }
+  };
+  const onCancel = event => { event.preventDefault(); closePanel(); };
+  const onKey = event => {
+    if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (ui.panel) return;
+    if (event.key === "Escape" && ui.editor) { event.preventDefault(); act("back"); return; }
+    const target = event.composedPath()[0];
+    if (target?.matches?.("input, textarea, select, [contenteditable=true]")) return;
+    const op = {c: "call", r: "size", k: "check", f: "fold", t: "extra", l: "log"}[event.key.toLowerCase()];
+    if (!op || (ui.editor && op !== "log")) return;
+    const button = q(`button[data-do="${op}"]:not(:disabled)`);
+    if (button) { event.preventDefault(); act(op, button); }
+  };
+
+  renderTable();
+  renderControls();
+  renderPanel();
+  root.addEventListener("click", onClick);
+  root.addEventListener("input", onInput);
+  root.addEventListener("submit", onSubmit);
+  panel.addEventListener("cancel", onCancel);
+  window.addEventListener("keydown", onKey);
+  const timer = window.setInterval(tick, 250);
+  const cleanup = () => {
+    window.clearInterval(timer);
+    root.removeEventListener("click", onClick);
+    root.removeEventListener("input", onInput);
+    root.removeEventListener("submit", onSubmit);
+    panel.removeEventListener("cancel", onCancel);
+    window.removeEventListener("keydown", onKey);
+    if (parentElement.holdemCleanup === cleanup) delete parentElement.holdemCleanup;
+  };
+  parentElement.holdemCleanup = cleanup;
+  return cleanup;
+}

@@ -36,14 +36,20 @@ class Match:
             stacks = (BUY_IN, BUY_IN)
         self._deal(stacks, 1 - self.hand.button)
 
-    def play(self, kind: Action) -> None:
+    def play(self, kind: Action, total: int | None = None, *, record_reply: bool = True) -> None:
         if self.hand.turn != HUMAN:
             raise ValueError("It is not your turn.")
-        self.hand.act(kind)
+        self.hand.act(kind, total)
         if self._awaiting_reply is not None:
-            self.opponent.observe(self._awaiting_reply, kind)
+            if record_reply:
+                self.opponent.observe(self._awaiting_reply, kind)
             self._awaiting_reply = None
         self._play_ai()
+
+    def leave_hand(self) -> None:
+        if self.hand.result is None:
+            self.hand.forfeit(HUMAN)
+        self._awaiting_reply = None
 
     def _play_ai(self) -> None:
         while self.hand.turn == AI:

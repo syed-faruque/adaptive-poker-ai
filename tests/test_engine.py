@@ -87,6 +87,38 @@ class EngineTests(unittest.TestCase):
             hand.act(Action.FOLD)
         self.assertEqual(hand.stacks, [199, 201])
 
+    def test_custom_raise_increments_pot_presets_and_new_street(self):
+        hand = Hand((200, 200), HUMAN, random.Random(11))
+        hand.act(Action.RAISE, 10)
+        limits = hand.wager_range()
+        self.assertEqual((limits.minimum, limits.maximum, limits.pot_after_call), (18, 200, 20))
+        self.assertEqual([limits.pot_fraction(a, b) for a, b in [(1, 2), (3, 4), (1, 1)]], [20, 25, 30])
+        hand.act(Action.RAISE, 35)
+        self.assertEqual(hand.wager_range().minimum, 60)
+        self.assertEqual((hand.history[-1].cost, hand.history[-1].total), (33, 35))
+        hand.act(Action.CALL)
+        self.assertEqual((hand.street, hand.pot, hand.wager_range().minimum), (Street.FLOP, 70, 2))
+        hand.act(Action.BET, 13)
+        self.assertEqual(hand.wager_range().minimum, 26)
+
+    def test_invalid_sizes_leave_every_chip_and_action_unchanged(self):
+        hand = Hand((200, 187), HUMAN, random.Random(11))
+        before = hand.view(HUMAN)
+        for kind, total in [(Action.RAISE, v) for v in (0, 3, 188, 999, 5.5, True, "4")] + [(Action.CALL, 2)]:
+            with self.subTest(kind=kind, total=total), self.assertRaises(ValueError):
+                hand.act(kind, total)
+            self.assertEqual(hand.view(HUMAN), before)
+
+    def test_only_short_all_in_and_effective_stack_cap(self):
+        hand = Hand((200, 39), HUMAN, random.Random(11))
+        hand.act(Action.RAISE, 26)
+        limits = hand.wager_range()
+        self.assertEqual((limits.minimum, limits.maximum, limits.pot_fraction(1, 1)), (39, 39, 39))
+        hand.act(Action.RAISE, 39)
+        self.assertIsNone(hand.wager_range())
+        hand.act(Action.CALL)
+        self.assertEqual((hand.result.pot, len(hand.board), sum(hand.stacks)), (78, 5, 239))
+
     def test_short_raise_and_blind_all_ins(self):
         hand = Hand((9, 5), HUMAN, random.Random(10))
         hand.act(Action.RAISE)
@@ -128,7 +160,11 @@ class EngineTests(unittest.TestCase):
                 self.assertTrue(all(0 <= m.cost <= hand.stacks[hand.turn] for m in moves))
                 move = rng.choice(moves)
                 seen.add(move.kind)
-                hand.act(move.kind)
+                if move.aggressive:
+                    limits = hand.wager_range()
+                    hand.act(move.kind, rng.randint(limits.minimum, limits.maximum))
+                else:
+                    hand.act(move.kind)
             self.assertEqual(sum(hand.stacks), sum(stacks))
             self.assertEqual(sum(hand.result.payouts), hand.result.pot)
             self.assertEqual(hand.legal_moves(), ())

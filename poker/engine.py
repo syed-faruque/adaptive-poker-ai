@@ -1,4 +1,4 @@
-"""A two-seat, fixed-limit Hold'em state machine."""
+"""Heads-up Hold'em with no-limit sizing and effective-stack accounting."""
 
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
@@ -50,6 +50,20 @@ class Move:
 
 
 @dataclass(frozen=True)
+class WagerRange:
+    """All totals are street contributions, including chips already in front of a seat."""
+    minimum: int
+    maximum: int
+    highest: int
+    pot_after_call: int
+
+    def pot_fraction(self, numerator: int, denominator: int) -> int:
+        # A pot-sized raise calls first, then raises by the pot after that call.
+        extra = (self.pot_after_call * numerator * 2 + denominator) // (denominator * 2)
+        return min(self.maximum, max(self.minimum, self.highest + extra))
+
+
+@dataclass(frozen=True)
 class Event:
     street: Street
     seat: int | None
@@ -87,10 +101,12 @@ class Hand:
         if len(stacks) != 2 or min(stacks) < 1 or button not in (HUMAN, AI):
             raise ValueError("A hand needs two funded seats and a valid button.")
         self.button = button
+        self.starting_stacks = stacks
         self.stacks = list(stacks)
         self.bets = [0, 0]
         self.pot = 0
         self.street = Street.PREFLOP
+        self._last_full_raise = BIG_BLIND
         self.board: list[int] = []
         self.history: list[Event] = []
         self.result: Result | None = None
@@ -117,6 +133,16 @@ class Hand:
         self.bets[seat] += amount
         self.pot += amount
 
+    def wager_range(self) -> WagerRange | None:
+        if self.turn is None:
+            return None
+        highest = max(self.bets)
+        maximum = min(bet + stack for bet, stack in zip(self.bets, self.stacks))
+        if highest >= maximum:
+            return None
+        minimum = min(highest + self._last_full_raise, maximum)
+        return WagerRange(minimum, maximum, highest, self.pot + highest - self.bets[self.turn])
+
     def legal_moves(self) -> tuple[Move, ...]:
         if self.turn is None:
             return ()
@@ -128,10 +154,11 @@ class Hand:
             moves = [Move(Action.FOLD, 0, paid), Move(Action.CALL, owed, highest)]
         else:
             moves = [Move(Action.CHECK, 0, paid)]
-        increment = BIG_BLIND if self.street <= Street.FLOP else 2 * BIG_BLIND
-        limit = min(bet + stack for bet, stack in zip(self.bets, self.stacks))
-        target = min(highest + increment, limit)
-        if target > highest:
+        limits = self.wager_range()
+        if limits is not None:
+            # The AI compares one representative aggressive size at its search root.
+            increment = BIG_BLIND if self.street <= Street.FLOP else 2 * BIG_BLIND
+            target = min(limits.maximum, max(limits.minimum, highest + increment))
             kind = Action.RAISE if highest else Action.BET
             moves.append(Move(kind, target - paid, target))
         return tuple(moves)
@@ -141,24 +168,38 @@ class Hand:
                     self.street, self.pot, tuple(self.stacks), tuple(self.bets),
                     self.turn, tuple(self.history), self.legal_moves() if self.turn == seat else ())
 
-    def act(self, kind: Action) -> None:
+    def act(self, kind: Action, total: int | None = None) -> None:
         move = next((m for m in self.legal_moves() if m.kind == kind), None)
         if move is None or self.turn is None:
             raise ValueError(f"Illegal action: {kind}")
         seat, other = self.turn, 1 - self.turn
-        self.history.append(Event(self.street, seat, move.kind.value, move.cost, move.total))
+        if total is not None:
+            limits = self.wager_range()
+            if (not move.aggressive or limits is None or type(total) is not int
+                    or not limits.minimum <= total <= limits.maximum):
+                raise ValueError("Choose a legal whole-chip bet or raise total.")
+            move = Move(kind, total - self.bets[seat], total)
+        prior_highest = max(self.bets)
         if kind == Action.FOLD:
-            self._settle((other,), None)
+            self.forfeit(seat)
             return
+        self.history.append(Event(self.street, seat, move.kind.value, move.cost, move.total))
         self._pay(seat, move.cost)
         self._pending.discard(seat)
         if move.aggressive:
+            self._last_full_raise = max(self._last_full_raise, move.total - prior_highest)
             self._pending = {other}
         matched_all_in = min(self.stacks) == 0 and self.bets[0] == self.bets[1]
         if matched_all_in or not self._pending:
             self._end_round()
         else:
             self.turn = other
+
+    def forfeit(self, seat: int) -> None:
+        if self.turn != seat:
+            raise ValueError("Only the acting seat can surrender this hand.")
+        self.history.append(Event(self.street, seat, Action.FOLD.value, 0, self.bets[seat]))
+        self._settle((1 - seat,), None)
 
     def _end_round(self) -> None:
         while self.street < Street.RIVER:
@@ -169,6 +210,7 @@ class Hand:
             self.board.extend(cards)
             self.history.append(Event(self.street, None, "deal", cards=cards))
             self.bets = [0, 0]
+            self._last_full_raise = BIG_BLIND
             if min(self.stacks) > 0:
                 self._pending = {HUMAN, AI}
                 self.turn = 1 - self.button

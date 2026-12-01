@@ -1,0 +1,31 @@
+<main class="room" aria-label="Adaptive Poker AI">
+  <header class="mast">
+    <h1><i class="bi bi-suit-club-fill" aria-hidden="true"></i> Adaptive Poker <b>AI</b></h1>
+    <div class="game-meta"><span id="hand-meta"></span><strong id="blinds"></strong></div>
+  </header>
+
+  <section class="stage" aria-label="Heads-up poker table">
+    <button class="stop-game" data-do="stop" aria-label="Stop game"><i class="bi bi-stop-fill" aria-hidden="true"></i> Stop game</button>
+    <div class="table-oval">
+      <img class="felt" src="./app/static/felt-table.webp" alt="" draggable="false">
+      <div class="pot" id="pot"></div>
+      <div class="board" id="board" role="group" aria-label="Community cards"></div>
+      <div class="ai-callout" id="ai-callout" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+      <section class="seat ai-seat" id="ai-seat" aria-label="Poker AI seat"></section>
+      <section class="seat human-seat" id="human-seat" aria-label="Your seat"></section>
+    </div>
+  </section>
+
+  <footer class="dock">
+    <section class="analysis" aria-label="AI strategy">
+      <div class="analysis-top"><h2>AI strategy</h2><button class="log-button" data-do="log" title="Open hand log, ledger and AI decisions"><i class="bi bi-journal-text" aria-hidden="true"></i> Log / Ledger <kbd>L</kbd></button></div>
+      <div id="strategy"></div>
+    </section>
+    <section class="player-controls" id="controls" aria-label="Player controls"></section>
+  </footer>
+
+  <dialog class="panel" id="panel" aria-labelledby="panel-title">
+    <header><h2 id="panel-title"></h2><button class="close" data-do="close" aria-label="Close dialog"><i class="bi bi-x-lg" aria-hidden="true"></i></button></header>
+    <div class="panel-body" id="panel-body"></div>
+  </dialog>
+</main>

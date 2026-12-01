@@ -16,12 +16,16 @@ py -3 -m venv .venv
 
 On macOS or Linux, create the environment with `python3 -m venv .venv` and use `.venv/bin/python` for the last two commands. Open the local URL printed by Streamlit. Refreshing the browser starts a fresh session.
 
-The buttons show exactly what you can do and the price of each move. **Raise to** shows your total wager on this street. The strategy panel shows the AI’s most recent decision and lets you inspect earlier decisions in the same hand. The hand history records blinds, moves, community cards, and the result.
+Use **Call**, **Raise** or **Bet**, **Check**, and **Fold** when they light up. Open **Bet** or **Raise** to type a whole-chip amount, use the slider or +/− controls, or pick **Min**, **1/2 pot**, **3/4 pot**, **Pot**, or **All in**. The amount is your total wager on this street, with its big-blind equivalent alongside it. Confirm to play the wager or choose **Back** to return to the hand.
+
+The banner on the felt shows the AI’s actual move, amount, and street. When it calls before the flop and acts again on the flop, the banner shows both moves. **Log / Ledger** lets you review the current hand, earlier AI decisions, and your net chip gain or loss across completed hands.
+
+The keyboard shortcuts are **C** for call, **R** to size a bet or raise, **K** for check, **F** for fold, **L** for the log, and **Esc** to go back. Each turn has a 60-second clock. **Extra time** (**T**) adds 30 seconds once per turn. When time expires, you check if possible and otherwise fold. Automatic actions do not train the opponent. **Stop game** asks for confirmation before ending the current game.
 
 ## Table rules
 
 - Each player buys in for 200 play chips. Blinds are 1 and 2. The dealer posts the small blind, acts first preflop, and acts last on subsequent streets. The button alternates.
-- There is one legal aggressive size per decision. A bet or raise increases the highest wager by 2 preflop and on the flop, or by 4 on the turn and river. The effective stack caps the wager. Heads-up raises can continue while both stacks support them.
+- You can open for at least the big blind and raise by at least the last full bet or raise increment. The smaller stack caps every wager. When that stack cannot make a full raise, its all-in total is still available. A pot-sized raise includes the chips needed to call before calculating the raise. The AI compares one representative aggressive size per decision. Its usual increment is 2 preflop and on the flop and 4 on the turn and river, adjusted to the legal minimum and effective stack.
 - Calling the small blind up to the big blind leaves the big blind an option to check or raise. A fold awards the pot immediately. Matched all-ins run out the board automatically. At showdown, the best five of seven cards win and identical ranks split the pot.
 - Stacks carry between hands. If a player goes broke, **Rebuy and deal next hand** starts both players at 200 again and retains the opponent model. The AI’s hole cards are revealed at showdown. Folded hands stay private.
 

@@ -1,0 +1,14 @@
+/* Bootstrap Icons, MIT. See static/bootstrap-icons-license.txt. */
+@font-face { font-family: "Table Icons"; src: url("./app/static/table-icons.woff") format("woff"); font-display: block; }
+.bi { font: normal 1em/1 "Table Icons"; display: inline-block; speak: never; }
+.bi-stop-fill::before { content: "\f592"; }
+.bi-clock-history::before { content: "\f292"; }
+.bi-journal-text::before { content: "\f444"; }
+.bi-suit-club-fill::before { content: "\f599"; }
+.bi-suit-diamond-fill::before { content: "\f59b"; }
+.bi-suit-heart-fill::before { content: "\f59d"; }
+.bi-suit-spade-fill::before { content: "\f59f"; }
+.bi-x-lg::before { content: "\f659"; }
+.bi-check-lg::before { content: "\f633"; }
+.bi-plus-lg::before { content: "\f64d"; }
+.bi-dash-lg::before { content: "\f63b"; }

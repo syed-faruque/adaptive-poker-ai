@@ -39,7 +39,8 @@ def _event(event: Event) -> dict:
 
 def _decision(d: Decision) -> dict:
     return {"street": d.street.label, "choice": d.choice.label, "mode": d.mode.value,
-            "win": d.showdown.win_probability, "tie": d.showdown.ties / d.showdown.trials,
+            "win": d.showdown.win_probability, "tie": d.showdown.tie_probability,
+            "loss": d.showdown.loss_probability,
             "trials": d.showdown.trials, "exact": d.showdown.exact, "fold": d.fold_probability,
             "values": [{"label": m.label, "value": v, "chosen": m == d.choice} for m, v in d.values]}
 

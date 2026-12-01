@@ -3,6 +3,7 @@
 from .cards import card_text
 from .engine import Action, Move
 from .opponent import MIN_SCOUT_RESPONSES, Mode
+from .ranges import RangeRead
 from .strategy import ATTACK_AT, CALL_AT, Decision
 
 
@@ -75,6 +76,26 @@ def _opponent_read(d: Decision) -> dict | None:
     return {"wager": wager.label, "source": source, "fold_net": d.view.pot, "call_net": called}
 
 
+def _range_note(read: RangeRead) -> str:
+    turn = read.turn
+    if turn.wager == Action.RAISE:
+        action = f"raised by {turn.fraction:.0%} of the pot after calling"
+    else:
+        action = f"bet {turn.fraction:.0%} of the pot"
+    note = f"{turn.street.label} · You {action}."
+    if read.opportunities:
+        size = ("of any size", "of at least half the pot", "of at least the pot",
+                "of at least twice the pot")[turn.band]
+        note += (f" You made {turn.wager.value}s {size} on {read.bets} of "
+                 f"{read.opportunities} comparable opportunities in earlier hands.")
+    else:
+        note += " The AI used its starting estimate for this size."
+    if read.shown:
+        note += (f" At showdown, {read.shown_weak} of {read.shown} earlier wagers in this size "
+                 "band had cards ranked in the weaker half when you made the wager.")
+    return note
+
+
 def explain(d: Decision, reply: Action | None) -> dict:
     """Use only the saved decision for estimates. A later reply is a separate observation."""
     chance, view = d.showdown, d.view
@@ -83,8 +104,12 @@ def explain(d: Decision, reply: Action | None) -> dict:
         verb = {Action.FOLD: "folded", Action.CALL: "called", Action.RAISE: "reraised"}[reply]
         label = "fold" if reply == Action.FOLD else "non-fold"
         reply_text = f"You {verb}. The AI recorded a {label} example for future decisions."
+    price = max(view.bets) - view.bets[view.seat]
     return {"reason": _probability_reason(d) if d.mode == Mode.PROBABILITY else _value_reason(d),
-            "pot": view.pot, "to_call": max(view.bets) - view.bets[view.seat],
+            "pot": view.pot, "to_call": price,
+            "break_even": price / (view.pot + price) if price and d.values else None,
+            "uniform_equity": chance.uniform_equity,
+            "range_notes": [_range_note(read) for read in d.range_reads],
             "board": [card_text(card) for card in view.board], "legal": [m.label for m in view.legal],
             "wins": chance.wins, "ties": chance.ties, "losses": chance.losses,
             "equity": chance.equity, "opponent": _opponent_read(d), "reply": reply_text}

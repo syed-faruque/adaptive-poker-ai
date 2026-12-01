@@ -6,6 +6,7 @@ from random import Random
 from .engine import Action, Move, Street, View
 from .equity import Showdown, estimate_showdown
 from .opponent import FoldEstimate, Mode, Opponent
+from .ranges import RangeRead
 
 DEFAULT_BUDGET = 1000
 ATTACK_AT = 0.65
@@ -20,6 +21,7 @@ class Decision:
     showdown: Showdown
     values: tuple[tuple[Move, float], ...] = ()
     fold_estimate: FoldEstimate | None = None
+    range_reads: tuple[RangeRead, ...] = ()
 
     @property
     def street(self) -> Street:
@@ -46,7 +48,8 @@ def action_value(view: View, move: Move, chance: Showdown, fold_probability: flo
 def decide(view: View, opponent: Opponent, rng: Random, budget: int = DEFAULT_BUDGET) -> Decision:
     if view.turn != view.seat or not view.legal:
         raise ValueError("A decision needs the acting seat's view.")
-    chance = estimate_showdown(view.hole, view.board, rng, budget)
+    reads = () if opponent.mode == Mode.PROBABILITY else opponent.hand_range(view)
+    chance = estimate_showdown(view.hole, view.board, rng, budget, reads)
     moves = {move.kind: move for move in view.legal}
     aggression = next((move for move in view.legal if move.aggressive), None)
     if opponent.mode == Mode.PROBABILITY:
@@ -65,4 +68,4 @@ def decide(view: View, opponent: Opponent, rng: Random, budget: int = DEFAULT_BU
     values = tuple((m, action_value(view, m, chance, p_fold)) for m in view.legal)
     # An exact tie favors seeing the cards for the lowest additional commitment.
     choice, _ = max(values, key=lambda pair: (pair[1], pair[0].kind in (Action.CHECK, Action.CALL)))
-    return Decision(opponent.mode, view, choice, chance, values, estimate)
+    return Decision(opponent.mode, view, choice, chance, values, estimate, reads)

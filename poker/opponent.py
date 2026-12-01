@@ -6,6 +6,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from .engine import Action, Move, View
+from .ranges import PastTurn, RangeRead, read_range
 
 if TYPE_CHECKING:
     from .fold_model import FoldModel
@@ -51,6 +52,8 @@ class Opponent:
         self.samples: deque[Observation] = deque(maxlen=MODEL_WINDOW)
         self.frozen: dict[Action, float] = {}
         self.scouting_replies: dict[Action, int] = {}
+        self.betting_turns: deque[PastTurn] = deque(maxlen=MODEL_WINDOW)
+        self.scouting_turns: tuple[PastTurn, ...] = ()
         self._model: FoldModel | None = None
         self._trained_count = -1
 
@@ -61,6 +64,7 @@ class Opponent:
         if number <= SCOUT_HANDS:
             return
         if not self.frozen:
+            self.scouting_turns = tuple(self.betting_turns)
             for kind in (Action.BET, Action.RAISE):
                 self.scouting_replies[kind] = self.responses[kind]
                 self.frozen[kind] = (self.fold_rate(kind)
@@ -68,6 +72,10 @@ class Opponent:
         self.mode = Mode.RISK
         if number > SCOUT_HANDS + 1 and self.responses[Action.RAISE] >= ADAPTIVE_RAISES:
             self.mode = Mode.ADAPTIVE
+
+    def hand_range(self, view: View) -> tuple[RangeRead, ...]:
+        past = self.betting_turns if self.mode == Mode.ADAPTIVE else self.scouting_turns
+        return read_range(view.history, 1 - view.seat, past)
 
     def wager(self, view: View, move: Move) -> Wager:
         if not move.aggressive:

@@ -71,6 +71,7 @@ class Event:
     cost: int = 0
     total: int = 0
     cards: tuple[int, ...] = ()
+    wager_range: WagerRange | None = None  # Public sizing available before a voluntary action.
 
 
 @dataclass(frozen=True)
@@ -168,22 +169,23 @@ class Hand:
                     self.street, self.pot, tuple(self.stacks), tuple(self.bets),
                     self.turn, tuple(self.history), self.legal_moves() if self.turn == seat else ())
 
-    def act(self, kind: Action, total: int | None = None) -> None:
+    def act(self, kind: Action, total: int | None = None, *, voluntary: bool = True) -> None:
         move = next((m for m in self.legal_moves() if m.kind == kind), None)
         if move is None or self.turn is None:
             raise ValueError(f"Illegal action: {kind}")
         seat, other = self.turn, 1 - self.turn
+        limits = self.wager_range()
         if total is not None:
-            limits = self.wager_range()
             if (not move.aggressive or limits is None or type(total) is not int
                     or not limits.minimum <= total <= limits.maximum):
                 raise ValueError("Choose a legal whole-chip bet or raise total.")
             move = Move(kind, total - self.bets[seat], total)
         prior_highest = max(self.bets)
         if kind == Action.FOLD:
-            self.forfeit(seat)
+            self.forfeit(seat, wager_range=limits if voluntary else None)
             return
-        self.history.append(Event(self.street, seat, move.kind.value, move.cost, move.total))
+        self.history.append(Event(self.street, seat, move.kind.value, move.cost, move.total,
+                                  wager_range=limits if voluntary else None))
         self._pay(seat, move.cost)
         self._pending.discard(seat)
         if move.aggressive:
@@ -195,10 +197,11 @@ class Hand:
         else:
             self.turn = other
 
-    def forfeit(self, seat: int) -> None:
+    def forfeit(self, seat: int, *, wager_range: WagerRange | None = None) -> None:
         if self.turn != seat:
             raise ValueError("Only the acting seat can surrender this hand.")
-        self.history.append(Event(self.street, seat, Action.FOLD.value, 0, self.bets[seat]))
+        self.history.append(Event(self.street, seat, Action.FOLD.value, 0, self.bets[seat],
+                                  wager_range=wager_range))
         self._settle((1 - seat,), None)
 
     def _end_round(self) -> None:

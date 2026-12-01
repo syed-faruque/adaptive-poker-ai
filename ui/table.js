@@ -32,19 +32,24 @@ function decisionDetails(d) {
 function chipCount(n) { return `${n} ${n === 1 ? "chip" : "chips"}`; }
 function decisionReview(d) {
   const a = d.analysis;
-  const stats = [["Win", a.wins], ["Tie", a.ties], ["Loss", a.losses]];
+  const notes = a.range_notes || [];
+  const stats = [["Win", d.win], ["Tie", d.tie], ["Loss", d.loss ?? a.losses / d.trials]];
   const deals = d.exact ? `All ${d.trials.toLocaleString()} possible opposing hands` :
     `${d.trials.toLocaleString()} simulated deals from the unseen cards`;
-  const odds = `<div class="odds-grid">${stats.map(([label, n]) =>
-    `<div><span>${label}</span><b>${percent(n / d.trials)}</b></div>`).join("")}</div>
-    <p class="sample">${deals} · ${a.wins.toLocaleString()} wins, ${a.ties.toLocaleString()} ties, ${a.losses.toLocaleString()} losses.</p>`;
+  const odds = `<div class="odds-grid">${stats.map(([label, probability]) =>
+    `<div><span>${label}</span><b>${percent(probability)}</b></div>`).join("")}</div>
+    <p class="sample">${deals} · ${notes.length ? "Unweighted outcomes included " : ""}${a.wins.toLocaleString()} wins, ${a.ties.toLocaleString()} ties, ${a.losses.toLocaleString()} losses.</p>`;
+  const range = notes.length ? `<section class="range-read"><h4>How the AI read your bets</h4>
+    <p>Against a random hand, its equity was <strong>${percent(a.uniform_equity)}</strong>. Weighting possible hands by your bets gave it <strong>${percent(a.equity)}</strong>.</p>
+    <details><summary>Bet sizes and earlier hands</summary>${notes.map(note => `<p>${esc(note)}</p>`).join("")}</details></section>` : "";
+  const price = a.break_even == null ? "" : ` Calling ${chipCount(a.to_call)} needed <strong>${percent(a.break_even)} equity</strong> to break even.`;
   const read = a.opponent;
   return `<article class="review-step">
     <h3>Why this move?</h3><p class="reason">${esc(a.reason)}</p>
     <dl class="situation"><div><dt>Board before the move</dt><dd>${a.board.length ? esc(a.board.join("  ")) : "No community cards"}</dd></div>
       <div><dt>Pot before move</dt><dd>${chipCount(a.pot)}</dd></div><div><dt>Price to call</dt><dd>${chipCount(a.to_call)}</dd></div></dl>
     ${d.values.length ? `<h4>Expected net chips</h4><div class="review-values">${valueRows(d)}</div>
-      <p class="sample">Showdown equity was ${percent(a.equity)}. A win earns the pot and a tie earns half.</p>` : ""}
+      <p class="sample">The AI expected to win ${percent(a.equity)} of the pot, counting half for a tie.${price}</p>${range}` : ""}
     ${read ? `<section class="fold-read"><h4>Fold prediction · ${esc(read.wager)}</h4>
       <p><strong>${percent(d.fold)} chance you would fold.</strong> ${esc(read.source)}</p>
       <p class="sample">A fold earns ${signed(read.fold_net)} chips. If you call, the estimated net is ${signed(read.call_net, 2)} chips. The AI weights those outcomes by their probabilities.</p></section>` : ""}

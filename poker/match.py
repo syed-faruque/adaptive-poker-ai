@@ -4,6 +4,7 @@ from random import Random, SystemRandom
 
 from .engine import AI, BUY_IN, HUMAN, Action, Hand
 from .opponent import Opponent, Wager
+from .ranges import completed_turns
 from .strategy import DEFAULT_BUDGET, Decision, decide
 
 
@@ -32,6 +33,8 @@ class Match:
     def next_hand(self) -> None:
         if self.hand.result is None:
             raise ValueError("Finish the current hand before dealing another.")
+        shown = tuple(self.hand.holes[HUMAN]) if self.hand.result.ranks is not None else None
+        self.opponent.betting_turns.extend(completed_turns(self.hand.history, HUMAN, shown))
         stacks = (self.hand.stacks[HUMAN], self.hand.stacks[AI])
         if min(stacks) == 0:
             stacks = (BUY_IN, BUY_IN)
@@ -40,7 +43,7 @@ class Match:
     def play(self, kind: Action, total: int | None = None, *, record_reply: bool = True) -> None:
         if self.hand.turn != HUMAN:
             raise ValueError("It is not your turn.")
-        self.hand.act(kind, total)
+        self.hand.act(kind, total, voluntary=record_reply)
         if self._awaiting_reply is not None:
             if record_reply:
                 self.opponent.observe(self._awaiting_reply, kind)

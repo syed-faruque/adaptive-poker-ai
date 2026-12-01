@@ -20,7 +20,7 @@ Use **Call**, **Raise** or **Bet**, **Check**, and **Fold** when they light up. 
 
 The banner on the felt shows the AI’s actual move, amount, and street. When it calls before the flop and acts again on the flop, the banner shows both moves. **Log / Ledger** lets you review the current hand, earlier AI decisions, and your net chip gain or loss across completed hands.
 
-An **AI hand review** opens when a hand ends. It reveals the AI’s two cards and starts with its last decision. Use **Previous**, **Next**, or the decision list to step through the hand. Each move shows the board and pot at that moment, its showdown estimates, and the reason it chose that action. In risk/reward and adaptive mode you can compare the alternatives in expected chips, inspect the fold estimate, and see which replies supplied a learning example. Use **Back to table** to see the revealed cards on the felt. To revisit a completed hand during the session, open **Log / Ledger → Ledger**, expand the hand, and choose **Review AI decisions**.
+An **AI hand review** opens when a hand ends. It reveals the AI’s two cards and starts with its last decision. Use **Previous**, **Next**, or the decision list to step through the hand. Each move shows the board and pot at that moment, its showdown estimates, and the reason it chose that action. In risk/reward and adaptive mode you can compare the expected chips for each move and the equity needed to call. **How the AI read your bets** shows how your wagers changed its estimate. **Bet sizes and earlier hands** shows which observations it used. The fold prediction explains how often it expected you to fold to its own wager. To revisit a completed hand, open **Log / Ledger → Ledger**, expand the hand, and choose **Review AI decisions**.
 
 The keyboard shortcuts are **C** for call, **R** to size a bet or raise, **K** for check, **F** for fold, **L** for the log, and **Esc** to go back. Each turn has a 60-second clock. **Extra time** (**T**) adds 30 seconds once per turn. When time expires, you check if possible and otherwise fold. Automatic actions do not train the opponent. **Stop game** asks for confirmation before ending the current game.
 
@@ -36,8 +36,8 @@ The keyboard shortcuts are **C** for call, **R** to size a bet or raise, **K** f
 | Mode | When it runs | How it chooses |
 | --- | --- | --- |
 | Probability | Hands 1–12 | Bet or raise at 65% showdown win probability. Otherwise check if possible, call at 40% or higher, and fold below 40% when facing a wager. |
-| Risk/reward | From hand 13, for at least one hand | Maximize expected net chips using frozen scouting fold estimates. Opening bets and raises have separate rates. With fewer than four scouting replies of that kind, the rate defaults to 35%. |
-| Adaptive | From the next hand after 16 responses to AI raises and at least one risk/reward hand | Use the same expectimax search with situation-specific fold probabilities from a PyTorch logistic model. |
+| Risk/reward | From hand 13, for at least one hand | Maximize expected net chips using your current betting line and tendencies frozen after scouting. Opening bets and raises have separate human fold rates. With fewer than four scouting replies of that kind, the fold rate defaults to 35%. |
+| Adaptive | From the next hand after 16 responses to AI raises and at least one risk/reward hand | Update the estimate of your possible cards from recent betting and showdowns. Use the same chip calculation with situation-specific fold probabilities from a PyTorch logistic model. |
 
 Only actual human replies train the model. Every voluntary AI bet or raise saves the public features available **before** the human acts. A fold is a positive label. A call or reraise is a negative label. Opening bets supply additional training examples. Only replies to true raises count toward the 16-response transition.
 
@@ -46,6 +46,12 @@ The four features are the street, the amount the opponent must call relative to 
 ## Search and hidden information
 
 The dealer owns the actual hands and shuffled deck. The solver receives an immutable view containing its own two cards, the board, positions, betting state, legal moves, and public history. It uses a separate random generator. Each trial draws an opponent hand and missing community cards together, without replacement, from the unseen cards. The default budget is 1,000 deals. On the river that budget covers all 990 possible opponent hands, so the solver evaluates each exactly once.
+
+Probability mode treats each possible opposing hand equally. In the two expected-chip modes, each voluntary bet or raise can change the weight of those hands. The AI measures opening bets against the pot before the bet. For a raise, it measures the raise increment against the pot after calling. It uses the largest relative wager on each street and gives earlier streets less weight when combining the evidence.
+
+The range estimate starts with the assumption that large, infrequent bets more often come from strong hands. It tracks how often you could make a comparable wager and how often you did. Sizes are grouped below half pot, from half pot to under pot, from pot to under twice pot, and at least twice pot. It compares opening bets and raises separately on each street. At a genuine showdown it also learns which strength tier your earlier wagers came from. Ranking uses card ranks, pairs, suitedness and connectivity preflop, then made-hand strength on the board available at each wager. A weak made hand on the flop can still have a draw. The starting estimates and three strength tiers are heuristics.
+
+Frequent large bets widen the estimate. Showing weak cards after similar wagers gives weak hands more weight in future decisions. Risk/reward uses the scouting snapshot, and adaptive uses the most recent 256 voluntary betting opportunities from completed hands. A fold supplies public betting history only. The hand review saves the estimate used at the time of the move.
 
 The depth-limited expectimax tree has a maximizing AI root, a fold/call opponent chance node after a bet or raise, and a card-outcome chance node at showdown. A check, call, or called wager reaches the showdown evaluation with subsequent streets checked down. Actual play offers all legal responses, including reraises. Each action at a decision uses the same sampled outcomes.
 
@@ -57,6 +63,8 @@ Values measure expected stack change from the current decision. If the current p
 | Check | `e × P` |
 | Call | `e × (P + C) − C` |
 | Bet or raise | `f × P + (1 − f) × [e × (P + C + O) − C]` |
+
+Calling breaks even when `e = C / (P + C)`. A bet of 20 into 20 leaves 40 in the pot before the AI acts. Calling costs 20 and produces a final pot of 60, so the AI needs one-third equity to break even.
 
 ## Verification
 

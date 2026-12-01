@@ -238,8 +238,8 @@
   border: 1px solid #555256; background: #343235; border-radius: .3em; padding: .45em .65em; }
 .review-values .ev .chosen { border-color: #79ac88; background: #2e3e32; }
 .review-step .review-odds { margin-top: .6em; }
-.review-odds summary { color: #d3e4d6; }
-.fold-read { border-top: 1px solid var(--line); margin-top: .7em; }
+.review-odds summary, .range-read summary { color: #d3e4d6; }
+.fold-read, .range-read { border-top: 1px solid var(--line); margin-top: .7em; }
 .review-step .reply { padding-left: .7em; border-left: 2px solid var(--green); }
 .review-step .reply strong { display: block; color: #ace1ba; }
 .review-footer { display: flex; gap: .6em; align-items: center; justify-content: flex-end;

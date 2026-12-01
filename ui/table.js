@@ -171,7 +171,7 @@ export default function render({parentElement, data: game, setTriggerValue}) {
       }
     }
     const last = game.decisions.at(-1);
-    const progress = game.demo ? `${game.demo.name} · ${game.demo.prior_hands} prior hands` : game.progress;
+    const progress = game.demo ? `${game.demo.name} · ${game.number - 1} prior hands` : game.progress;
     const prompt = game.demo?.bluff ? `Your straight draw missed. Try betting ${game.demo.bluff} chips into the ${game.pot}-chip pot.` :
       game.finished ? "The hand ended before the AI acted from this position." : "Waiting for the AI’s first decision.";
     q("#strategy").innerHTML = `<div class="read-mode"><strong>${esc(game.mode)}</strong><span>${esc(progress)}</span></div>` +
@@ -292,13 +292,17 @@ export default function render({parentElement, data: game, setTriggerValue}) {
       const checkpoint = game.demo && hand.number === game.demo.prior_hands + 1 ? game.demo : null;
       q("#panel-title").textContent = `AI hand review · Hand ${hand.number}`;
       q("#panel-body").innerHTML = reviewBody(hand, ui.step, checkpoint);
-      footer.innerHTML = ui.opener === "past-review" ? '<button data-do="ledger">Back to ledger</button>' :
-        `<button data-do="close">Back to table</button><button class="primary" data-do="${running ? "next" : "new"}">${running ? nextDeal : "Start new game"}</button>`;
-      if (checkpoint && ui.opener !== "past-review") {
-        const other = game.demo_options.find(option => option.key !== game.demo.key);
-        footer.innerHTML = `<button data-do="close">Back to table</button>
-          <button data-do="load-demo" data-key="${esc(game.demo.key)}">Replay hand</button>
-          <button class="primary" data-do="load-demo" data-key="${esc(other.key)}">Try ${esc(other.name.toLowerCase())}</button>`;
+      if (ui.opener === "past-review") {
+        footer.innerHTML = '<button data-do="ledger">Back to ledger</button>';
+      } else {
+        let demoActions = "";
+        if (checkpoint) {
+          const other = game.demo_options.find(option => option.key !== checkpoint.key);
+          demoActions = `<button data-do="load-demo" data-key="${esc(checkpoint.key)}">Replay hand</button>
+            <button data-do="load-demo" data-key="${esc(other.key)}">Try ${esc(other.name.toLowerCase())}</button>`;
+        }
+        footer.innerHTML = `<button data-do="close">Back to table</button>${demoActions}
+          <button class="primary" data-do="${running ? "next" : "new"}">${running ? nextDeal : "Start new game"}</button>`;
       }
       if (!panel.open) panel.showModal();
       return;

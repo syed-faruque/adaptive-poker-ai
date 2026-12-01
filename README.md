@@ -16,7 +16,12 @@ py -3 -m venv .venv
 
 On macOS or Linux, create the environment with `python3 -m venv .venv` and use `.venv/bin/python` for the last two commands. Open the local URL printed by Streamlit. Refreshing the browser starts a fresh session.
 
-**Demo hands** opens two untimed checkpoints on the same river. **Frequent bluffer** loads the AI’s observations after 64 simulated hands. **Before the bluffs** loads the first 12 hands from that session. Choose **Bet 20 chips** to make a pot-sized bluff, or use the regular controls. In the hand review, choose **Deal next hand** to keep playing from preflop with the same AI and its betting history. If either player runs out of chips, **Rebuy and deal next hand** refills both stacks to 200. You can also replay the checkpoint or try the other one. **Return to my game** brings back your original table and turn clock in the same browser session. Bookmark the demo URL to reopen the starting position.
+**Demo hands** opens three untimed river checkpoints.
+
+- **Before the bluffs** and **Frequent bluffer** put you on the same missed straight draw. The first loads 12 simulated hands and the second loads 64 from the same session. Choose **Bet 20 chips** to see how the AI responds to the same bluff at each point.
+- **Frequent folder** loads 56 hands against a different simulated player. You hold a pair of kings. **Check** to give the AI the option to bet, then **Call 4** to see its cards or **Fold** to give it the pot. The review shows the recorded river folds, the PyTorch model’s prediction, and what the bet would have been worth at the earlier scouting estimate.
+
+Each checkpoint uses the regular betting controls and solver. In the hand review, choose **Deal next hand** to continue with the same AI and its betting history. If either player runs out of chips, **Rebuy and deal next hand** refills both stacks to 200. **Replay hand** restores the checkpoint. **Return to my game** brings back your original table and turn clock in the same browser session. Bookmark the demo URL to reopen the starting position.
 
 Use **Call**, **Raise** or **Bet**, **Check**, and **Fold** when they light up. Open **Bet** or **Raise** to type a whole-chip amount, use the slider or +/− controls, or pick **Min**, **1/2 pot**, **3/4 pot**, **Pot**, or **All in**. The amount is your total wager on this street, with its big-blind equivalent alongside it. Confirm to play the wager or choose **Back** to return to the hand.
 

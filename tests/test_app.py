@@ -110,6 +110,38 @@ class InterfaceTests(unittest.TestCase):
         restored = self.click(app, "return_game")
         self.assertEqual((restored["demo"], restored["number"]), (None, 1))
 
+    def test_frequent_folder_replay_responses_and_continuation(self):
+        app = AppTest.from_file(APP, default_timeout=25)
+        app.query_params["demo"] = "frequent-folder"
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(view(app)["demo_options"]), 3)
+        for reply, winner in (("fold", AI), ("call", HUMAN)):
+            with self.subTest(reply=reply):
+                start = view(app)
+                self.assertEqual(start["demo"]["suggested_action"], "check")
+                self.assertIsNone(start["demo"]["bluff"])
+                self.assertFalse(start["clock"]["enabled"])
+                facing = self.click(app, "act", kind="check")
+                self.assertEqual(facing["decisions"][-1]["choice"], "Bet 4")
+                self.assertEqual(facing["actions"]["call"], 4)
+                self.assertFalse(facing["seats"][AI]["cards"])
+                self.assertIsNone(facing["review"])
+                end = self.click(app, "act", kind=reply)
+                self.assertTrue(end["seats"][winner]["winner"])
+                self.assertEqual(len(end["review"]["cards"]), 2)
+                prediction = end["decisions"][0]["analysis"]["opponent"]
+                self.assertEqual((prediction["street_folds"], prediction["street_replies"]), (6, 8))
+                self.assertLess(prediction["scouting"]["value"], 0)
+                self.assertEqual(end["review"]["replies"], 1)
+                if reply == "fold":
+                    self.click(app, "load_demo", key="frequent-folder")
+        following = self.click(app, "next")
+        self.assertEqual((following["number"], following["mode"], following["demo"]["checkpoint"]),
+                         (58, Mode.ADAPTIVE, False))
+        self.assertEqual(following["ledger"][-1]["review"], end["review"])
+        self.assertEqual(self.click(app, "return_game")["number"], 1)
+
     def test_risk_and_adaptive_display_every_legal_value_and_choice(self):
         for adaptive in (False, True):
             with self.subTest(adaptive=adaptive):

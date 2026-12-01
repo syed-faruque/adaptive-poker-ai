@@ -234,13 +234,16 @@ class TableSession:
                 detail = "Poker AI folded." if result.winners[0] == HUMAN else "You folded."
         demo = None
         if self.demo_key is not None:
+            preset = DEMOS[self.demo_key]
             at_checkpoint = match.number == self._demo_hand
-            bluff = sizing["pot"] if at_checkpoint and sizing and not match.decisions else None
-            demo = {"key": self.demo_key, "name": DEMOS[self.demo_key][0], "checkpoint": at_checkpoint,
-                    "prior_hands": self._demo_hand - 1, "bluff": bluff}
+            suggestion = preset.suggested_action if at_checkpoint and not result and not match.decisions else None
+            bluff = sizing["pot"] if suggestion == Action.BET and sizing else None
+            demo = {"key": self.demo_key, "name": preset.name, "checkpoint": at_checkpoint,
+                    "prior_hands": self._demo_hand - 1, "bluff": bluff, "suggested_action": suggestion,
+                    "compare_with": preset.compare_with}
         return {"revision": self.revision, "number": match.number, "phase": hand.street.label,
-                "demo": demo, "demo_options": [{"key": key, "name": name, "description": description}
-                                               for key, (name, description) in DEMOS.items()],
+                "demo": demo, "demo_options": [{"key": key, "name": item.name, "description": item.description}
+                                               for key, item in DEMOS.items()],
                 "status": self.status, "notice": self.notice, "seats": seats, "board": [_card(c) for c in hand.board],
                 "pot": current["pot"], "collected": current["pot"] - sum(hand.bets),
                 "finished": result is not None, "showdown": showdown, "summary": current["summary"], "outcome_detail": detail,

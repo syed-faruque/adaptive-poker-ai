@@ -36,6 +36,9 @@ class FoldEstimate:
     wager: Wager
     probability: float
     observations: int  # Frozen replies of this kind, or examples in the fitted model window.
+    scouting_probability: float | None = None
+    street_folds: int = 0
+    street_replies: int = 0
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,11 @@ class Opponent:
             if self._trained_count != count:
                 self._model.fit(self.samples)
                 self._trained_count = count
-            return FoldEstimate(wager, self._model.predict(wager.features), len(self.samples))
+            same_street = [s.folded for s in self.samples if s.wager.kind == wager.kind
+                           and s.wager.features[0] == wager.features[0]]
+            return FoldEstimate(wager, self._model.predict(wager.features), len(self.samples),
+                                scouting_probability=self.frozen.get(wager.kind, BASE_FOLD),
+                                street_folds=sum(same_street), street_replies=len(same_street))
         return FoldEstimate(wager, self.frozen.get(wager.kind, BASE_FOLD),
                             self.scouting_replies.get(wager.kind, 0))
 

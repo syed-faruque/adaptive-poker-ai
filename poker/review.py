@@ -4,7 +4,7 @@ from .cards import card_text
 from .engine import Action, Move
 from .opponent import MIN_SCOUT_RESPONSES, Mode
 from .ranges import RangeRead
-from .strategy import ATTACK_AT, CALL_AT, Decision
+from .strategy import ATTACK_AT, CALL_AT, Decision, action_value
 
 
 def _chips(count: int) -> str:
@@ -73,7 +73,12 @@ def _opponent_read(d: Decision) -> dict | None:
                   f"{estimate.observations} replies to {noun}.")
     opponent_cost = wager.total - d.view.bets[1 - d.view.seat]
     called = d.showdown.net_chips(d.view.pot + wager.cost + opponent_cost, wager.cost)
-    return {"wager": wager.label, "source": source, "fold_net": d.view.pot, "call_net": called}
+    scouting = None
+    if estimate.scouting_probability is not None:
+        prior = estimate.scouting_probability
+        scouting = {"fold": prior, "value": action_value(d.view, wager, d.showdown, prior)}
+    return {"wager": wager.label, "source": source, "fold_net": d.view.pot, "call_net": called,
+            "scouting": scouting, "street_folds": estimate.street_folds, "street_replies": estimate.street_replies}
 
 
 def _range_note(read: RangeRead) -> str:

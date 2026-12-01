@@ -33,8 +33,14 @@ function chipCount(n) { return `${n} ${n === 1 ? "chip" : "chips"}`; }
 function decisionReview(d, showEvidence) {
   const a = d.analysis;
   const notes = a.range_notes || [];
+  const read = a.opponent;
   const shown = showEvidence && a.similar_showdowns;
-  const history = shown ? `<p class="demo-evidence">The simulated player showed a hand in the weaker half on <strong>${shown.weak} of ${shown.total}</strong> recent, comparable ${esc(d.street.toLowerCase())} wagers that reached showdown.</p>` : "";
+  let history = shown ? `<p class="demo-evidence">The simulated player showed a hand in the weaker half on <strong>${shown.weak} of ${shown.total}</strong> recent, comparable ${esc(d.street.toLowerCase())} wagers that reached showdown.</p>` : "";
+  if (showEvidence && a.to_call === 0 && read?.scouting && read.street_replies) {
+    history = `<p class="demo-evidence">The player folded to <strong>${read.street_folds} of ${read.street_replies}</strong> earlier ${esc(d.street.toLowerCase())} opening bets.
+      The AI now gives this bet a <strong>${percent(d.fold)}</strong> chance of winning the pot immediately.
+      At its scouting fold estimate of ${percent(read.scouting.fold)} for opening bets, the same bet would be worth ${signed(read.scouting.value, 2)} chips.</p>`;
+  }
   const stats = [["Win", d.win], ["Tie", d.tie], ["Loss", d.loss ?? a.losses / d.trials]];
   const deals = d.exact ? `All ${d.trials.toLocaleString()} possible opposing hands` :
     `${d.trials.toLocaleString()} simulated deals from the unseen cards`;
@@ -45,7 +51,6 @@ function decisionReview(d, showEvidence) {
     <p>Against a random hand, its equity was <strong>${percent(a.uniform_equity)}</strong>. Weighting possible hands by your bets gave it <strong>${percent(a.equity)}</strong>.</p>
     <details><summary>Bet sizes and earlier hands</summary>${notes.map(note => `<p>${esc(note)}</p>`).join("")}</details></section>` : "";
   const price = a.break_even == null ? "" : ` Calling ${chipCount(a.to_call)} needed <strong>${percent(a.break_even)} equity</strong> to break even.`;
-  const read = a.opponent;
   return `<article class="review-step">
     <h3>Why this move?</h3><p class="reason">${esc(a.reason)}</p>${history}
     <dl class="situation"><div><dt>Board before the move</dt><dd>${a.board.length ? esc(a.board.join("  ")) : "No community cards"}</dd></div>
@@ -172,7 +177,8 @@ export default function render({parentElement, data: game, setTriggerValue}) {
     }
     const last = game.decisions.at(-1);
     const progress = game.demo ? `${game.demo.name} · ${game.number - 1} prior hands` : game.progress;
-    const prompt = game.demo?.bluff ? `Your straight draw missed. Try betting ${game.demo.bluff} chips into the ${game.pot}-chip pot.` :
+    const prompt = game.demo?.suggested_action === "check" ? "You act first on the river. Check to give the AI the option to bet." :
+      game.demo?.bluff ? `Your straight draw missed. Try betting ${game.demo.bluff} chips into the ${game.pot}-chip pot.` :
       game.finished ? "The hand ended before the AI acted from this position." : "Waiting for the AI’s first decision.";
     q("#strategy").innerHTML = `<div class="read-mode"><strong>${esc(game.mode)}</strong><span>${esc(progress)}</span></div>` +
       (!last ? `<p class="read-idle">${esc(prompt)}</p>` :
@@ -297,9 +303,12 @@ export default function render({parentElement, data: game, setTriggerValue}) {
       } else {
         let demoActions = "";
         if (checkpoint) {
-          const other = game.demo_options.find(option => option.key !== checkpoint.key);
+          const other = game.demo_options.find(option => option.key === checkpoint.compare_with ||
+            (game.demo_options.length === 2 && option.key !== checkpoint.key));
+          const compare = other ? `<button data-do="load-demo" data-key="${esc(other.key)}">Try ${esc(other.name.toLowerCase())}</button>` :
+            '<button data-do="demos">Other demo hands</button>';
           demoActions = `<button data-do="load-demo" data-key="${esc(checkpoint.key)}">Replay hand</button>
-            <button data-do="load-demo" data-key="${esc(other.key)}">Try ${esc(other.name.toLowerCase())}</button>`;
+            ${compare}`;
         }
         footer.innerHTML = `<button data-do="close">Back to table</button>${demoActions}
           <button class="primary" data-do="${running ? "next" : "new"}">${running ? nextDeal : "Start new game"}</button>`;
@@ -310,7 +319,7 @@ export default function render({parentElement, data: game, setTriggerValue}) {
 
     if (kind === "demos") {
       q("#panel-title").textContent = "Demo hands";
-      q("#panel-body").innerHTML = `<p>Try the same 20-chip river bluff at two points in a simulated player’s history. Both positions are untimed.</p>
+      q("#panel-body").innerHTML = `<p>Choose an untimed river hand. Each opens with a recorded opponent history.</p>
         <div class="demo-choices">${game.demo_options.map(item => `<button data-do="load-demo" data-key="${esc(item.key)}"><strong>${esc(item.name)}</strong><span>${esc(item.description)}</span></button>`).join("")}</div>`;
       if (!panel.open) panel.showModal();
       return;

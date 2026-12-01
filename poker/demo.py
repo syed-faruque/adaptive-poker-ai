@@ -1,7 +1,9 @@
-"""Restore two points in a recorded player's history at the same playable river."""
+"""Restore playable river positions and the opponent observations available at each one."""
 
 import json
+from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from random import Random
@@ -11,9 +13,45 @@ from .match import Match, finish_hand
 from .opponent import SCOUT_HANDS, Opponent
 
 
+def _missed_straight() -> Hand:
+    hand = Hand((30, 2 * BUY_IN - 30), HUMAN, Random(4932))
+    hand.act(Action.RAISE, 10)
+    hand.act(Action.CALL)
+    for _ in range(5):
+        hand.act(Action.CHECK)
+    return hand
+
+
+def _missed_flush() -> Hand:
+    # The AI is on the button. After the flop and turn check through, the human
+    # can check the river to it or lead out using the normal betting controls.
+    hand = Hand((BUY_IN, BUY_IN), AI, Random(217))
+    hand.act(Action.RAISE, 4)
+    hand.act(Action.CALL)
+    for _ in range(4):
+        hand.act(Action.CHECK)
+    return hand
+
+
+@dataclass(frozen=True)
+class Demo:
+    name: str
+    description: str
+    position: Callable[[], Hand]
+    history_file: str
+    suggested_action: Action
+    compare_with: str | None = None
+    hand_limit: int | None = None
+
+
 DEMOS = {
-    "frequent-bluffer": ("Frequent bluffer", "Play after the AI has seen repeated river bluffs."),
-    "before-bluffs": ("Before the bluffs", "Play the same river just after the scouting period."),
+    "frequent-bluffer": Demo("Frequent bluffer", "Play after the AI has seen repeated river bluffs.",
+                             _missed_straight, "bluffer_history.json", Action.BET, compare_with="before-bluffs"),
+    "before-bluffs": Demo("Before the bluffs", "Play the same river just after the scouting period.",
+                          _missed_straight, "bluffer_history.json", Action.BET, compare_with="frequent-bluffer",
+                          hand_limit=SCOUT_HANDS),
+    "frequent-folder": Demo("Frequent folder", "Check the river and see how past folds affect the AI’s bet.",
+                            _missed_flush, "folder_history.json", Action.CHECK),
 }
 
 
@@ -40,8 +78,9 @@ def _replay(hand: Hand, actions: list[str | int], opponent: Opponent) -> None:
 def _profile(key: str) -> tuple[int, Opponent]:
     # These are actions from a seeded match between the normal AI and a simulated
     # player. Replaying them restores the original public observations and mode gates.
-    recording = json.loads(Path(__file__).with_name("bluffer_history.json").read_text(encoding="utf-8"))
-    hands = recording["hands"][:SCOUT_HANDS] if key == "before-bluffs" else recording["hands"]
+    demo = DEMOS[key]
+    recording = json.loads(Path(__file__).with_name(demo.history_file).read_text(encoding="utf-8"))
+    hands = recording["hands"][:demo.hand_limit]
     rng = Random(recording["deal_seed"])
     opponent = Opponent()
     stacks = (BUY_IN, BUY_IN)
@@ -59,12 +98,5 @@ def load_demo(key: str) -> Match:
     if key not in DEMOS:
         raise ValueError("Unknown demo hand.")
     count, profile = _profile(key)
-    # Both checkpoints use an identical deal and legal lead-in. Play resumes
-    # after the river check with 20 in the pot and 20 effective chips behind.
-    hand = Hand((30, 2 * BUY_IN - 30), HUMAN, Random(4932))
-    hand.act(Action.RAISE, 10)
-    hand.act(Action.CALL)
-    for _ in range(5):
-        hand.act(Action.CHECK)
-    return Match(opening_hand=hand, opponent=deepcopy(profile), completed_hands=count,
+    return Match(opening_hand=DEMOS[key].position(), opponent=deepcopy(profile), completed_hands=count,
                  deal_seed=8541, simulation_seed=3128)

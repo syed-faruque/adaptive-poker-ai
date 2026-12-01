@@ -25,6 +25,7 @@ class Match:
         self.opponent.begin_hand(self.number)
         self.hand = Hand(stacks, button, self._deal_rng)
         self.decisions = []
+        self.decision_replies: dict[int, Action] = {}
         self._awaiting_reply = None
         self._play_ai()
 
@@ -43,6 +44,7 @@ class Match:
         if self._awaiting_reply is not None:
             if record_reply:
                 self.opponent.observe(self._awaiting_reply, kind)
+                self.decision_replies[len(self.decisions) - 1] = kind
             self._awaiting_reply = None
         self._play_ai()
 

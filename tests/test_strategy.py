@@ -6,6 +6,7 @@ from poker.engine import AI, BUY_IN, HUMAN, Action, Hand
 from poker.equity import Showdown, estimate_showdown
 from poker.match import Match
 from poker.opponent import ADAPTIVE_RAISES, BASE_FOLD, SCOUT_HANDS, Mode, Opponent, Wager
+from poker.review import explain
 from poker.strategy import action_value, decide
 from tests.test_engine import DealInOrder, cards, check_down
 
@@ -84,6 +85,24 @@ class StrategyTests(unittest.TestCase):
         view = self.hand.view(AI)
         with patch("poker.strategy.estimate_showdown", return_value=Showdown(1, 0, 99)):
             self.assertEqual(decide(view, opponent, random.Random(2)).choice.kind, Action.CHECK)
+
+    def test_review_explains_a_tied_value_and_an_unavailable_raise(self):
+        hand = Hand((200, 4), HUMAN, random.Random(77))
+        hand.act(Action.RAISE, 4)
+        view = hand.view(AI)
+        opponent = Opponent()
+        with patch("poker.strategy.estimate_showdown", return_value=Showdown(80, 10, 10)):
+            decision = decide(view, opponent, random.Random(1))
+        self.assertEqual(decision.choice.kind, Action.CALL)
+        self.assertIn("no room for a further bet or raise", explain(decision, None)["reason"])
+        opponent.begin_hand(SCOUT_HANDS + 1)
+        # With 25% equity, calling 2 for a final pot of 8 ties folding at zero.
+        with patch("poker.strategy.estimate_showdown", return_value=Showdown(25, 0, 75)):
+            decision = decide(view, opponent, random.Random(1))
+        analysis = explain(decision, None)
+        self.assertEqual(decision.choice.kind, Action.CALL)
+        self.assertIn("tied at +0.00", analysis["reason"])
+        self.assertIsNone(analysis["opponent"])
 
     def test_risk_freeze_baseline_and_real_raise_gate(self):
         opponent = Opponent()

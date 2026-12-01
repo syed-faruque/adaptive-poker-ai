@@ -1,8 +1,10 @@
 import unittest
+from unittest.mock import patch
 
 from poker.engine import AI, HUMAN, Action, Event, Street
+from poker.equity import Showdown
 from poker.match import Match
-from poker.opponent import Wager
+from poker.opponent import ADAPTIVE_RAISES, SCOUT_HANDS, Wager
 from poker.table import EXTRA_SECONDS, TURN_SECONDS, TableSession, _recent_ai_moves
 
 
@@ -78,3 +80,82 @@ class TableSessionTests(unittest.TestCase):
         self.assertEqual(_recent_ai_moves(events), [{"kind": "raise", "street": "Flop", "text": "Raised to 30"}])
         events.extend([Event(Street.FLOP, HUMAN, "raise", 24, 42), Event(Street.FLOP, AI, "fold")])
         self.assertEqual(_recent_ai_moves(events)[-1]["text"], "Folded")
+
+    def test_ai_fold_reveals_cards_and_archives_the_actual_decision(self):
+        self.assertIsNone(self.table.view()["review"])
+        with patch("poker.strategy.estimate_showdown", return_value=Showdown(39, 40, 21)):
+            self.send("act", kind="raise", total=12)
+        data = self.table.view()
+        self.assertFalse(data["showdown"])
+        self.assertEqual(data["review"]["ending"], "Poker AI folded")
+        self.assertEqual(len(data["review"]["cards"]), 2)
+        d = data["decisions"][0]
+        self.assertEqual((d["choice"], d["analysis"]["to_call"], d["analysis"]["pot"]), ("Fold", 10, 14))
+        self.assertIn("39.00%", d["analysis"]["reason"])
+        self.assertIn("40%", d["analysis"]["reason"])
+        self.assertEqual(d["analysis"]["board"], [])
+        self.send("next")
+        archived = self.table.view()["ledger"][0]
+        self.assertEqual((archived["review"], archived["decisions"]), (data["review"], data["decisions"]))
+
+    def test_signals_are_captured_before_the_move_and_hidden_until_settlement(self):
+        with patch("poker.strategy.estimate_showdown", return_value=Showdown(50, 10, 40)):
+            self.send("act", kind="raise", total=8)
+            live = self.table.view()
+            self.assertIsNone(live["review"])
+            self.assertEqual(live["seats"][AI]["cards"], [])
+            self.assertTrue(live["decisions"])
+            self.assertTrue(all("analysis" not in d for d in live["decisions"]))
+            for _ in range(3):
+                self.assertTrue(self.send("act", kind="check"))
+            self.assertIsNotNone(self.table.match.hand.result)
+        steps = self.table.view()["decisions"]
+        self.assertEqual([len(d["analysis"]["board"]) for d in steps], [0, 3, 4, 5])
+        self.assertEqual([d["analysis"]["to_call"] for d in steps], [6, 0, 0, 0])
+        self.assertIn("call threshold", steps[0]["analysis"]["reason"])
+        self.assertIn("free", steps[-1]["analysis"]["reason"])
+        self.assertEqual(steps[0]["analysis"]["legal"], ["Fold", "Call 6", "Raise to 14"])
+
+    def test_expected_value_explanation_matches_frozen_policy_and_training_label(self):
+        opp = self.table.match.opponent
+        opp.begin_hand(SCOUT_HANDS + 1)
+        with patch("poker.strategy.estimate_showdown", return_value=Showdown(40, 20, 40)):
+            self.send("act", kind="raise", total=4)
+            self.send("act", kind="fold")
+        d = self.table.view()["decisions"][0]
+        a = d["analysis"]
+        self.assertEqual(d["choice"], "Raise to 6")
+        self.assertIn("+3.40", a["reason"])
+        self.assertEqual((a["opponent"]["fold_net"], a["opponent"]["call_net"]), (6, 2))
+        self.assertIn("default fold rate", a["opponent"]["source"])
+        self.assertIn("recorded a fold example", a["reply"])
+        self.assertEqual(self.table.view()["review"]["replies"], 1)
+
+    def test_adaptive_review_keeps_the_prediction_from_before_the_reply(self):
+        opp = self.table.match.opponent
+        wager = Wager(Action.RAISE, (0, .4, .35, 1))
+        for i in range(ADAPTIVE_RAISES):
+            opp.observe(wager, Action.FOLD if i % 2 else Action.CALL)
+        opp.begin_hand(SCOUT_HANDS + 1)
+        opp.begin_hand(SCOUT_HANDS + 2)
+        with patch("poker.strategy.estimate_showdown", return_value=Showdown(99, 1, 0)):
+            self.send("act", kind="raise", total=4)
+            predicted = self.table.view()["decisions"][0]["fold"]
+            self.send("act", kind="fold")
+        d = self.table.view()["decisions"][0]
+        self.assertEqual(d["fold"], predicted)
+        self.assertIn(f"PyTorch model used {ADAPTIVE_RAISES} recent labeled replies", d["analysis"]["opponent"]["source"])
+        self.assertEqual(len(opp.samples), ADAPTIVE_RAISES + 1)
+
+    def test_timeout_and_stopping_reveal_hands_without_training(self):
+        self.now += TURN_SECONDS
+        self.send("timeout")
+        result = self.table.view()
+        self.assertEqual(len(result["review"]["cards"]), 2)
+        self.assertEqual(result["review"]["replies"], 0)
+        self.send("next")
+        self.send("stop")
+        self.assertEqual(len(self.table.view()["seats"][AI]["cards"]), 2)
+        self.send("new")
+        self.assertIsNone(self.table.view()["review"])
+        self.assertEqual(self.table.view()["seats"][AI]["cards"], [])

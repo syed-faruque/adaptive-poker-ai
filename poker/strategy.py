@@ -5,7 +5,7 @@ from random import Random
 
 from .engine import Action, Move, Street, View
 from .equity import Showdown, estimate_showdown
-from .opponent import Mode, Opponent
+from .opponent import FoldEstimate, Mode, Opponent
 
 DEFAULT_BUDGET = 1000
 ATTACK_AT = 0.65
@@ -15,11 +15,19 @@ CALL_AT = 0.40
 @dataclass(frozen=True)
 class Decision:
     mode: Mode
-    street: Street
+    view: View
     choice: Move
     showdown: Showdown
     values: tuple[tuple[Move, float], ...] = ()
-    fold_probability: float | None = None
+    fold_estimate: FoldEstimate | None = None
+
+    @property
+    def street(self) -> Street:
+        return self.view.street
+
+    @property
+    def fold_probability(self) -> float | None:
+        return self.fold_estimate.probability if self.fold_estimate is not None else None
 
 
 def action_value(view: View, move: Move, chance: Showdown, fold_probability: float) -> float:
@@ -50,10 +58,11 @@ def decide(view: View, opponent: Opponent, rng: Random, budget: int = DEFAULT_BU
             choice = moves[Action.CALL]
         else:
             choice = moves[Action.FOLD]
-        return Decision(opponent.mode, view.street, choice, chance)
+        return Decision(opponent.mode, view, choice, chance)
 
-    p_fold = opponent.fold_probability(opponent.wager(view, aggression)) if aggression else None
-    values = tuple((m, action_value(view, m, chance, p_fold or 0.0)) for m in view.legal)
+    estimate = opponent.estimate_fold(opponent.wager(view, aggression)) if aggression else None
+    p_fold = estimate.probability if estimate is not None else 0.0
+    values = tuple((m, action_value(view, m, chance, p_fold)) for m in view.legal)
     # An exact tie favors seeing the cards for the lowest additional commitment.
     choice, _ = max(values, key=lambda pair: (pair[1], pair[0].kind in (Action.CHECK, Action.CALL)))
-    return Decision(opponent.mode, view.street, choice, chance, values, p_fold)
+    return Decision(opponent.mode, view, choice, chance, values, estimate)

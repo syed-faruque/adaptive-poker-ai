@@ -7,6 +7,7 @@ from .cards import RANK_NAMES, RANKS, SUIT_NAMES, card_text, describe_rank, hand
 from .engine import AI, BIG_BLIND, HUMAN, SMALL_BLIND, Action, Event
 from .match import Match
 from .opponent import ADAPTIVE_RAISES, SCOUT_HANDS, Mode
+from .review import explain
 from .strategy import Decision
 
 TURN_SECONDS = 60
@@ -63,6 +64,8 @@ def _record(match: Match) -> dict:
     hand = match.hand
     result = hand.result
     summary, net = "In play", None
+    review = None
+    decisions = [_decision(d) for d in match.decisions]
     if result:
         net = hand.stacks[HUMAN] - hand.starting_stacks[HUMAN]
         if len(result.winners) == 2:
@@ -70,10 +73,16 @@ def _record(match: Match) -> dict:
         else:
             winner = "You win" if result.winners[0] == HUMAN else "Poker AI wins"
             summary = f"{winner} {result.pot} chips"
+        ending = "Showdown" if result.ranks is not None else (
+            "Poker AI folded" if result.winners == (HUMAN,) else "You folded")
+        review = {"cards": [_card(c) for c in hand.holes[AI]], "ending": ending,
+                  "mode": match.opponent.mode.value, "replies": len(match.decision_replies)}
+        for i, decision in enumerate(match.decisions):
+            decisions[i]["analysis"] = explain(decision, match.decision_replies.get(i))
     return {"number": match.number, "summary": summary, "net": net,
             "pot": result.pot if result else hand.pot,
             "events": [_event(event) for event in hand.history],
-            "decisions": [_decision(d) for d in match.decisions]}
+            "review": review, "decisions": decisions}
 
 
 class TableSession:
@@ -148,7 +157,7 @@ class TableSession:
         showdown = result is not None and result.ranks is not None
         seats = []
         for seat in (HUMAN, AI):
-            reveal = seat == HUMAN or showdown
+            reveal = seat == HUMAN or result is not None
             cards = [_card(c) for c in hand.holes[seat]] if reveal else []
             rank = ""
             if reveal and len(hand.board) >= 3:
@@ -184,7 +193,7 @@ class TableSession:
                 "pot": current["pot"], "collected": current["pot"] - sum(hand.bets),
                 "finished": result is not None, "showdown": showdown, "summary": current["summary"], "outcome_detail": detail,
                 "rebuy": bool(result and min(hand.stacks) == 0), "blinds": [SMALL_BLIND, BIG_BLIND],
-                "mode": opp.mode.value, "progress": progress, "decisions": current["decisions"],
+                "mode": opp.mode.value, "progress": progress, "decisions": current["decisions"], "review": current["review"],
                 "history": current["events"], "ledger": self.archive, "ai_moves": _recent_ai_moves(hand.history),
                 "net": current["net"], "sizing": sizing,
                 "actions": {m.kind.value: m.cost for m in hand.legal_moves()} if hand.turn == HUMAN else {},

@@ -31,6 +31,13 @@ class Wager:
 
 
 @dataclass(frozen=True)
+class FoldEstimate:
+    wager: Wager
+    probability: float
+    observations: int  # Frozen replies of this kind, or examples in the fitted model window.
+
+
+@dataclass(frozen=True)
 class Observation:
     wager: Wager
     folded: bool
@@ -43,6 +50,7 @@ class Opponent:
         self.folds: Counter[Action] = Counter()
         self.samples: deque[Observation] = deque(maxlen=MODEL_WINDOW)
         self.frozen: dict[Action, float] = {}
+        self.scouting_replies: dict[Action, int] = {}
         self._model: FoldModel | None = None
         self._trained_count = -1
 
@@ -54,6 +62,7 @@ class Opponent:
             return
         if not self.frozen:
             for kind in (Action.BET, Action.RAISE):
+                self.scouting_replies[kind] = self.responses[kind]
                 self.frozen[kind] = (self.fold_rate(kind)
                                      if self.responses[kind] >= MIN_SCOUT_RESPONSES else BASE_FOLD)
         self.mode = Mode.RISK
@@ -76,7 +85,7 @@ class Opponent:
         self.responses[wager.kind] += 1
         self.folds[wager.kind] += int(folded)
 
-    def fold_probability(self, wager: Wager) -> float:
+    def estimate_fold(self, wager: Wager) -> FoldEstimate:
         if self.mode == Mode.ADAPTIVE:
             if self._model is None:
                 from .fold_model import FoldModel
@@ -85,5 +94,9 @@ class Opponent:
             if self._trained_count != count:
                 self._model.fit(self.samples)
                 self._trained_count = count
-            return self._model.predict(wager.features)
-        return self.frozen.get(wager.kind, BASE_FOLD)
+            return FoldEstimate(wager, self._model.predict(wager.features), len(self.samples))
+        return FoldEstimate(wager, self.frozen.get(wager.kind, BASE_FOLD),
+                            self.scouting_replies.get(wager.kind, 0))
+
+    def fold_probability(self, wager: Wager) -> float:
+        return self.estimate_fold(wager).probability

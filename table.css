@@ -202,6 +202,63 @@
 .dialog-actions { display: flex; justify-content: flex-end; gap: .6em; margin-top: 1em; }
 .dialog-actions .danger { color: #ffb7a3; border-color: #bf775f; }
 
+.review-button { background: #303b33; color: #c4f1ce !important; border: 1px solid #79a184;
+  border-radius: .4em; padding: .75em 1em; font-weight: 650 !important; }
+.review-button:hover { background: #394a3d; }
+.review-panel[open] { display: flex; flex-direction: column; width: min(44rem,calc(100vw - 24px));
+  max-height: 90dvh; overflow: hidden; font-size: clamp(15px,1.1vw,20px); }
+.review-panel header, .review-footer { flex: none; }
+.review-panel .panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 1em 1.35em; }
+.review-outcome { display: flex; align-items: center; gap: 1em; padding-bottom: 1em; border-bottom: 1px solid var(--line); }
+.review-cards { display: flex; gap: .25em; flex: none; }
+.review-cards .card { width: 2.9em; box-shadow: none; }
+.review-outcome h3 { font-size: 1.35em; margin: .05em 0; }
+.review-outcome p { margin: 0; }
+.review-outcome .review-label, .review-picker label, .situation dt, .odds-grid span { color: #c6c2c4; font-size: .82em; }
+.review-picker { margin: .8em 0; }
+.review-picker label { display: block; margin-bottom: .35em; }
+.review-picker > div { display: flex; align-items: stretch; gap: .4em; }
+.review-picker select { flex: 1; min-width: 0; font: inherit; font-weight: 650; color: #f7f6f3; background: #393739;
+  border: 1px solid #666466; border-radius: .35em; padding: .35em .5em; }
+.review-picker select:focus-visible { outline: 3px solid #ffd26e; }
+.review-picker button:disabled { opacity: .42; }
+.review-step h3 { color: #b0dfba; font-size: .95em; margin: .9em 0 .25em; }
+.review-step .reason { color: #fff; font-size: 1.13em; font-weight: 600; line-height: 1.4; margin: 0 0 .85em; }
+.situation { display: grid; grid-template-columns: minmax(0,1.5fr) repeat(2,minmax(0,1fr)); gap: .45em;
+  padding: .65em .75em; background: #242425; border-radius: .35em; }
+.situation dd { margin-top: .14em; font-weight: 600; }
+.review-step h4 { margin: .85em 0 .3em; font-size: .94em; }
+.odds-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: .5em; }
+.odds-grid > div { display: flex; align-items: baseline; justify-content: space-between; gap: .3em;
+  padding: .38em .65em; background: #353436; border-radius: .3em; }
+.odds-grid b { font-size: 1.06em; }
+.review-step .sample, .review-step .legal-options { font-size: .83em; line-height: 1.5; margin: .35em 0; }
+.review-values .ev { display: grid; grid-template-columns: repeat(auto-fit,minmax(7.2em,1fr)); font-size: 1em; gap: .4em; }
+.review-values .ev div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+  border: 1px solid #555256; background: #343235; border-radius: .3em; padding: .45em .65em; }
+.review-values .ev .chosen { border-color: #79ac88; background: #2e3e32; }
+.review-step .review-odds { margin-top: .6em; }
+.review-odds summary { color: #d3e4d6; }
+.fold-read { border-top: 1px solid var(--line); margin-top: .7em; }
+.review-step .reply { padding-left: .7em; border-left: 2px solid var(--green); }
+.review-step .reply strong { display: block; color: #ace1ba; }
+.review-footer { display: flex; gap: .6em; align-items: center; justify-content: flex-end;
+  padding: .65em 1.35em; border-top: 1px solid var(--line); }
+.review-footer[hidden] { display: none; }
+.review-footer .primary { background: #337c50; border-color: #78ad88; }
+.review-footer .primary:hover { background: #3f905f; }
+@media (max-width: 550px) {
+  .review-panel[open] { max-height: 94dvh; }
+  .review-panel .panel-body { padding: .75em .85em; }
+  .review-panel header, .review-footer { padding: .6em .85em; }
+  .review-outcome { gap: .7em; }
+  .review-outcome h3 { font-size: 1.15em; }
+  .review-picker button { padding: .45em; }
+  .situation { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .situation > div:first-child { grid-column: 1 / -1; }
+  .odds-grid > div { flex-wrap: wrap; padding: .3em .45em; }
+}
+
 @media (max-width: 1000px) {
   .room { width: 100%; }
   .dock { gap: 2vw; grid-template-columns: minmax(200px,.72fr) minmax(0,1.28fr); }

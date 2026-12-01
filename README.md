@@ -20,6 +20,8 @@ Use **Call**, **Raise** or **Bet**, **Check**, and **Fold** when they light up. 
 
 The banner on the felt shows the AI’s actual move, amount, and street. When it calls before the flop and acts again on the flop, the banner shows both moves. **Log / Ledger** lets you review the current hand, earlier AI decisions, and your net chip gain or loss across completed hands.
 
+An **AI hand review** opens when a hand ends. It reveals the AI’s two cards and starts with its last decision. Use **Previous**, **Next**, or the decision list to step through the hand. Each move shows the board and pot at that moment, its showdown estimates, and the reason it chose that action. In risk/reward and adaptive mode you can compare the alternatives in expected chips, inspect the fold estimate, and see which replies supplied a learning example. Use **Back to table** to see the revealed cards on the felt. To revisit a completed hand during the session, open **Log / Ledger → Ledger**, expand the hand, and choose **Review AI decisions**.
+
 The keyboard shortcuts are **C** for call, **R** to size a bet or raise, **K** for check, **F** for fold, **L** for the log, and **Esc** to go back. Each turn has a 60-second clock. **Extra time** (**T**) adds 30 seconds once per turn. When time expires, you check if possible and otherwise fold. Automatic actions do not train the opponent. **Stop game** asks for confirmation before ending the current game.
 
 ## Table rules
@@ -27,7 +29,7 @@ The keyboard shortcuts are **C** for call, **R** to size a bet or raise, **K** f
 - Each player buys in for 200 play chips. Blinds are 1 and 2. The dealer posts the small blind, acts first preflop, and acts last on subsequent streets. The button alternates.
 - You can open for at least the big blind and raise by at least the last full bet or raise increment. The smaller stack caps every wager. When that stack cannot make a full raise, its all-in total is still available. A pot-sized raise includes the chips needed to call before calculating the raise. The AI compares one representative aggressive size per decision. Its usual increment is 2 preflop and on the flop and 4 on the turn and river, adjusted to the legal minimum and effective stack.
 - Calling the small blind up to the big blind leaves the big blind an option to check or raise. A fold awards the pot immediately. Matched all-ins run out the board automatically. At showdown, the best five of seven cards win and identical ranks split the pot.
-- Stacks carry between hands. If a player goes broke, **Rebuy and deal next hand** starts both players at 200 again and retains the opponent model. The AI’s hole cards are revealed at showdown. Folded hands stay private.
+- Stacks carry between hands. If a player goes broke, **Rebuy and deal next hand** starts both players at 200 again and retains the opponent model. The AI’s hole cards stay face down during betting and turn face up at the end of every hand, including folds.
 
 ## AI modes
 

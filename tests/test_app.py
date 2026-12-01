@@ -49,13 +49,17 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(first["seats"][AI]["cards"], [])
         folded = self.click(app, "act", kind="fold")
         self.assertEqual(folded["summary"], "Poker AI wins 3 chips")
-        self.assertEqual(folded["seats"][AI]["cards"], [])
+        self.assertFalse(folded["showdown"])
+        self.assertEqual(len(folded["seats"][AI]["cards"]), 2)
+        self.assertEqual(folded["review"]["cards"], folded["seats"][AI]["cards"])
+        self.assertEqual(folded["decisions"], [])
         # Retransmission of the old click must not advance or settle twice.
         self.assertEqual(self.click(app, "act", kind="fold", revision=0)["revision"], folded["revision"])
         next_hand = self.click(app, "next")
         self.assertEqual(next_hand["number"], 2)
         self.assertTrue(next_hand["seats"][AI]["dealer"])
         self.assertEqual(next_hand["ledger"][0]["net"], -1)
+        self.assertEqual(next_hand["ledger"][0]["review"], folded["review"])
 
     def test_check_call_to_showdown_shows_cards_and_odds(self):
         app = self.app(Match(deal_seed=3, simulation_seed=4, budget=32))
@@ -66,6 +70,7 @@ class InterfaceTests(unittest.TestCase):
                 break
             data = self.click(app, "act", kind="check" if "check" in data["actions"] else "call")
         self.assertTrue(data["showdown"])
+        self.assertTrue(all("analysis" in d for d in data["decisions"]))
         self.assertEqual(len(data["seats"][AI]["cards"]), 2)
         self.assertEqual(len(data["board"]), 5)
         self.assertEqual(data["actions"], {})
